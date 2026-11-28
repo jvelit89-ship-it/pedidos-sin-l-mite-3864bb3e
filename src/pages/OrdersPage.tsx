@@ -444,16 +444,17 @@ export default function OrdersPage() {
         <div className="flex items-center gap-3 flex-wrap">
           <DailyClosing orders={orders} refetchOrders={refetch} />
           <SyncIndicator />
+          {/* Mass deletion disabled after the 28/11/2026 incident.
+              Individual selected-order deletion remains available with OTP. */}
           {isAdmin && (
-            <Button 
-              variant="destructive" 
-              onClick={handleDeleteAll}
-              className="gap-2"
+            <Button
+              variant="outline"
+              disabled
+              className="gap-2 text-muted-foreground"
+              title="Eliminación masiva deshabilitada por seguridad"
             >
               <Trash2 className="w-4 h-4" />
-              <span className="hidden sm:inline">
-                {settings.language === 'es' ? 'Eliminar Todo' : 'Delete All'}
-              </span>
+              <span className="hidden sm:inline">Eliminar Todo deshabilitado</span>
             </Button>
           )}
           {isAdmin && user?.companyId && (
