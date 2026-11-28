@@ -4,6 +4,34 @@ import { useRealtimeQuery } from './useSupabaseData';
 import { toast } from 'sonner';
 import { getBusinessDateKey } from '@/lib/limaTime';
 
+type CommissionType = 'vendedor' | 'operario' | 'repartidor';
+
+function buildCommissionKey(sourceType: 'order' | 'prepaid' | 'production', sourceId: string, productId: string) {
+  return `${sourceType}:${sourceId}:${productId}`;
+}
+
+async function getCommissionExclusionSet(companyId: string, commissionType: CommissionType): Promise<Set<string>> {
+  const { data, error } = await (supabase as any)
+    .from('commission_exclusions')
+    .select('target_id, source_key')
+    .eq('company_id', companyId)
+    .eq('commission_type', commissionType);
+
+  if (error) {
+    // Backwards-compatible while the migration is being rolled out.
+    console.warn('Commission exclusions unavailable:', error.message);
+    return new Set();
+  }
+
+  return new Set(
+    (data || []).map((row: any) => `${row.target_id}::${row.source_key}`)
+  );
+}
+
+function isCommissionExcluded(exclusions: Set<string>, targetId: string, sourceKey: string) {
+  return exclusions.has(`${targetId}::${sourceKey}`);
+}
+
 interface ProductCommission {
   product_id: string;
   product_name: string;
@@ -12,6 +40,7 @@ interface ProductCommission {
 
 interface CommissionDetail {
   order_id: string;
+  commission_key?: string;
   order_date: string;
   customer_name: string;
   product_name: string;
@@ -213,6 +242,8 @@ export function useVendorCommissions(year: number, month: number) {
         (products || []).map(p => [p.id, p.price || 0])
       );
 
+      const commissionExclusions = await getCommissionExclusionSet(companyId, 'vendedor');
+
       // Get prepaid packages created in this period (commission paid upfront on sale)
       const { data: prepaidPackages } = await (supabase as any)
         .from('customer_prepaid_packages')
@@ -259,6 +290,9 @@ export function useVendorCommissions(year: number, month: number) {
           const isPeriod1 = orderDate >= period1Start && orderDate <= period1End;
 
           (order.order_items || []).forEach((item: any) => {
+            const commissionKey = buildCommissionKey('order', order.id, item.product_id);
+            if (isCommissionExcluded(commissionExclusions, vendedor.id, commissionKey)) return;
+
             const commissionPerUnit = productCommissions.get(item.product_id) || 0;
             const basePrice = productPrices.get(item.product_id) || 0;
 
@@ -289,6 +323,7 @@ export function useVendorCommissions(year: number, month: number) {
 
               details.push({
                 order_id: order.id,
+                commission_key: commissionKey,
                 order_date: order.delivered_at!,
                 customer_name: order.customer_name,
                 product_name: item.product_name,
@@ -305,6 +340,7 @@ export function useVendorCommissions(year: number, month: number) {
               
               pendingDetails.push({
                 order_id: order.id,
+                commission_key: commissionKey,
                 order_date: order.created_at,
                 customer_name: order.customer_name,
                 product_name: item.product_name,
@@ -322,6 +358,9 @@ export function useVendorCommissions(year: number, month: number) {
         // Prepaid packages sold by this vendedor: commission paid upfront on full total_units
         const vendedorPackages = (prepaidPackages || []).filter((p: any) => p.vendedor_id === vendedor.id);
         vendedorPackages.forEach((pkg: any) => {
+          const commissionKey = buildCommissionKey('prepaid', pkg.id, pkg.product_id);
+          if (isCommissionExcluded(commissionExclusions, vendedor.id, commissionKey)) return;
+
           const commissionPerUnit = productCommissions.get(pkg.product_id) || 0;
           const qty = Number(pkg.total_units || 0);
           const totalCommission = qty * commissionPerUnit;
@@ -338,6 +377,7 @@ export function useVendorCommissions(year: number, month: number) {
 
           details.push({
             order_id: pkg.id,
+            commission_key: commissionKey,
             order_date: pkg.created_at,
             customer_name: `${pkg.customers?.name || 'Cliente'} (Prepago)`,
             product_name: pkg.products?.name || 'Producto',
@@ -446,6 +486,8 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
         (products || []).map(p => [p.id, p.price || 0])
       );
 
+      const commissionExclusions = await getCommissionExclusionSet(companyId, 'vendedor');
+
       // Prepaid packages sold by this vendedor in the period (commission upfront)
       const { data: prepaidPackages } = await (supabase as any)
         .from('customer_prepaid_packages')
@@ -486,6 +528,9 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
         const isPeriod1 = orderDate >= period1Start && orderDate <= period1End;
 
         (order.order_items || []).forEach((item: any) => {
+          const commissionKey = buildCommissionKey('order', order.id, item.product_id);
+          if (isCommissionExcluded(commissionExclusions, vendedorId, commissionKey)) return;
+
           const commissionPerUnit = productCommissions.get(item.product_id) || 0;
           const basePrice = productPrices.get(item.product_id) || 0;
 
@@ -515,6 +560,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
 
             details.push({
               order_id: order.id,
+              commission_key: commissionKey,
               order_date: order.delivered_at!,
               customer_name: order.customer_name,
               product_name: item.product_name,
@@ -531,6 +577,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
             
             pendingDetails.push({
               order_id: order.id,
+              commission_key: commissionKey,
               order_date: order.created_at,
               customer_name: order.customer_name,
               product_name: item.product_name,
@@ -547,6 +594,9 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
 
       // Add commissions for prepaid packages sold in the period
       (prepaidPackages || []).forEach((pkg: any) => {
+        const commissionKey = buildCommissionKey('prepaid', pkg.id, pkg.product_id);
+        if (isCommissionExcluded(commissionExclusions, vendedorId, commissionKey)) return;
+
         const commissionPerUnit = productCommissions.get(pkg.product_id) || 0;
         const qty = Number(pkg.total_units || 0);
         const totalCommission = qty * commissionPerUnit;
@@ -563,6 +613,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
 
         details.push({
           order_id: pkg.id,
+          commission_key: commissionKey,
           order_date: pkg.created_at,
           customer_name: `${pkg.customers?.name || 'Cliente'} (Prepago)`,
           product_name: pkg.products?.name || 'Producto',
@@ -644,6 +695,8 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
         (products || []).map(p => [p.id, p.price || 0])
       );
 
+      const commissionExclusions = await getCommissionExclusionSet(companyId, 'vendedor');
+
       // Daily view must apply the same prepaid exclusion as the monthly view,
       // otherwise a prepaid package can appear commissioned twice.
       const dailyPrepaidCoverage = new Map<string, number>();
@@ -700,6 +753,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
           daily.commission += totalCommission;
           daily.details.push({
             order_id: order.id,
+            commission_key: commissionKey,
             order_date: order.delivered_at!,
             customer_name: order.customer_name,
             product_name: item.product_name,
@@ -723,6 +777,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
 // Operario commission interfaces
 interface OperarioProductionDetail {
   production_id: string;
+  commission_key?: string;
   produced_at: string;
   product_name: string;
   quantity: number;
@@ -791,6 +846,8 @@ export function useOperarioCommissions(year: number, month: number) {
         (products || []).map(p => [p.id, p.operario_commission_amount || 0])
       );
 
+      const commissionExclusions = await getCommissionExclusionSet(companyId, 'operario');
+
       const commissions: OperarioCommissionSummary[] = operarios.map(operario => {
         // Match productions by produced_by (which stores the auth user_id UUID)
         const operarioProductions = productions?.filter(p => 
@@ -804,6 +861,9 @@ export function useOperarioCommissions(year: number, month: number) {
         const details: OperarioProductionDetail[] = [];
 
         operarioProductions.forEach(prod => {
+          const commissionKey = buildCommissionKey('production', prod.id, prod.product_id);
+          if (isCommissionExcluded(commissionExclusions, operario.id, commissionKey)) return;
+
           const producedAt = new Date(prod.produced_at);
           const isPeriod1 = producedAt >= period1Start && producedAt <= period1End;
           const commissionPerUnit = productCommissions.get(prod.product_id) || 0;
@@ -819,6 +879,7 @@ export function useOperarioCommissions(year: number, month: number) {
 
           details.push({
             production_id: prod.id,
+            commission_key: commissionKey,
             produced_at: prod.produced_at,
             product_name: (prod.products as any)?.name || 'Producto',
             quantity: prod.quantity,
@@ -900,6 +961,8 @@ export function useMyOperarioCommissions(operarioId: string | null, year: number
         (products || []).map(p => [p.id, p.operario_commission_amount || 0])
       );
 
+      const commissionExclusions = await getCommissionExclusionSet(companyId, 'operario');
+
       let period1Units = 0;
       let period1Commission = 0;
       let period2Units = 0;
@@ -907,6 +970,9 @@ export function useMyOperarioCommissions(operarioId: string | null, year: number
       const details: OperarioProductionDetail[] = [];
 
       (productions || []).forEach(prod => {
+        const commissionKey = buildCommissionKey('production', prod.id, prod.product_id);
+        if (isCommissionExcluded(commissionExclusions, operarioId, commissionKey)) return;
+
         const producedAt = new Date(prod.produced_at);
         const isPeriod1 = producedAt >= period1Start && producedAt <= period1End;
         const commissionPerUnit = productCommissions.get(prod.product_id) || 0;
@@ -922,6 +988,7 @@ export function useMyOperarioCommissions(operarioId: string | null, year: number
 
         details.push({
           production_id: prod.id,
+          commission_key: commissionKey,
           produced_at: prod.produced_at,
           product_name: (prod.products as any)?.name || 'Producto',
           quantity: prod.quantity,
@@ -1015,6 +1082,8 @@ export function useRepartidorCommissions(year: number, month: number) {
         (products || []).map(p => [p.id, p.price || 0])
       );
 
+      const commissionExclusions = await getCommissionExclusionSet(companyId, 'repartidor');
+
       const commissions: RepartidorCommissionSummary[] = repartidores.map(repartidor => {
         const repartidorOrders = orders?.filter(o => o.repartidor_id === repartidor.id) || [];
         
@@ -1029,6 +1098,9 @@ export function useRepartidorCommissions(year: number, month: number) {
           const isPeriod1 = deliveredAt >= period1Start && deliveredAt <= period1End;
 
           (order.order_items || []).forEach((item: any) => {
+            const commissionKey = buildCommissionKey('order', order.id, item.product_id);
+            if (isCommissionExcluded(commissionExclusions, repartidor.id, commissionKey)) return;
+
             const commissionPerUnit = productCommissions.get(item.product_id) || 0;
             const basePrice = productPrices.get(item.product_id) || 0;
             const commissionedQuantity = calculateCommissionableQuantity(
@@ -1051,6 +1123,7 @@ export function useRepartidorCommissions(year: number, month: number) {
 
             details.push({
               order_id: order.id,
+              commission_key: commissionKey,
               order_date: order.delivered_at!,
               customer_name: order.customer_name,
               product_name: item.product_name,
@@ -1142,6 +1215,8 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
         (products || []).map(p => [p.id, p.price || 0])
       );
 
+      const commissionExclusions = await getCommissionExclusionSet(companyId, 'repartidor');
+
       let period1Units = 0;
       let period1Commission = 0;
       let period2Units = 0;
@@ -1153,6 +1228,9 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
         const isPeriod1 = deliveredAt >= period1Start && deliveredAt <= period1End;
 
         (order.order_items || []).forEach((item: any) => {
+          const commissionKey = buildCommissionKey('order', order.id, item.product_id);
+          if (isCommissionExcluded(commissionExclusions, repartidorId, commissionKey)) return;
+
           const commissionPerUnit = productCommissions.get(item.product_id) || 0;
           const basePrice = productPrices.get(item.product_id) || 0;
           const commissionedQuantity = calculateCommissionableQuantity(
@@ -1175,6 +1253,7 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
 
           details.push({
             order_id: order.id,
+            commission_key: commissionKey,
             order_date: order.delivered_at!,
             customer_name: order.customer_name,
             product_name: item.product_name,
