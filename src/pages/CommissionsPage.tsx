@@ -494,7 +494,7 @@ export default function CommissionsPage() {
  
        if (error) throw error;
  
-       toast.success(data.message || 'Comisiones eliminadas correctamente');
+       toast.success(data.message || 'Comisión anulada correctamente');
        setOtpDialogOpen(false);
        setOtpValue('');
        setDeleteTarget(null);
@@ -1284,7 +1284,7 @@ export default function CommissionsPage() {
                         onClick={() => handleDeleteSingleCommission(
                           selectedPerson.id,
                           selectedPerson.name,
-                          d.order_id || d.production_id,
+                          d.commission_key || d.order_id || d.production_id,
                           d.product_name,
                           d.quantity,
                           d.total_commission,
