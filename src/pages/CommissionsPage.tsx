@@ -493,7 +493,14 @@ export default function CommissionsPage() {
        });
  
        if (error) throw error;
- 
+
+       // The safe backend returns excludedCount. Older destructive/no-op versions
+       // returned deletedCount, so never show a false success if the safe function
+       // has not been deployed yet.
+       if (!data?.success || typeof data?.excludedCount !== 'number') {
+         throw new Error('La anulación segura de comisiones aún no está activa en el backend. No se modificó ningún pedido ni stock.');
+       }
+
        toast.success(data.message || 'Comisión anulada correctamente');
        setOtpDialogOpen(false);
        setOtpValue('');
