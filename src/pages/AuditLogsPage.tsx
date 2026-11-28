@@ -223,7 +223,7 @@ export default function AuditLogsPage() {
             </div>
           </CardContent>
         </Card>
-      )
+      )}
 
       {/* Filters */}
       <Card>
