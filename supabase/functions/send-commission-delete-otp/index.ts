@@ -54,7 +54,7 @@
  
      if (!userRole || !['admin', 'superadmin'].includes(userRole.role)) {
        return new Response(
-         JSON.stringify({ error: 'Solo administradores pueden eliminar comisiones' }),
+         JSON.stringify({ error: 'Solo administradores pueden anular comisiones' }),
          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
        );
      }
@@ -129,10 +129,10 @@
      const { error: emailError } = await resend.emails.send({
        from: 'Sistema <onboarding@resend.dev>',
        to: [profile.email],
-        subject: `Código OTP - Eliminar ${isSingleRecord ? 'comisión' : 'comisiones'} de ${targetName}`,
+        subject: `Código OTP - Anular ${isSingleRecord ? 'comisión' : 'comisiones'} de ${targetName}`,
        html: `
-          <h2>Confirmación de eliminación de ${isSingleRecord ? 'comisión' : 'comisiones'}</h2>
-          <p>Se ha solicitado eliminar ${isSingleRecord ? 'un registro de comisión' : 'comisiones'} con los siguientes detalles:</p>
+          <h2>Confirmación de anulación de ${isSingleRecord ? 'comisión' : 'comisiones'}</h2>
+          <p>Se ha solicitado anular ${isSingleRecord ? 'un registro de comisión' : 'comisiones'} con los siguientes detalles:</p>
          <ul>
            <li><strong>Tipo:</strong> ${typeLabel}</li>
            <li><strong>Nombre:</strong> ${targetName}</li>
@@ -146,7 +146,7 @@
          </p>
          <p>Este código expira en 10 minutos.</p>
          <p style="color: #666; font-size: 12px;">
-           Si no solicitaste esta eliminación, ignora este correo.
+           Si no solicitaste esta anulación, ignora este correo.
          </p>
        `,
      });
