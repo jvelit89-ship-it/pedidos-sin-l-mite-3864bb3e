@@ -1,0 +1,66 @@
+// Factory pickup detection for repartidor commissions.
+// Source location: Industrias Nacionales Santa María SAC (user-provided Google Maps link).
+export const FACTORY_LOCATION = {
+  lat: -10.7317391,
+  lng: -77.7786977,
+  radiusMeters: 200,
+} as const;
+
+function normalizeLabel(value: string | null | undefined) {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+export function distanceMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+) {
+  const earthRadiusM = 6371000;
+  const toRad = (value: number) => (value * Math.PI) / 180;
+
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) ** 2;
+
+  return earthRadiusM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export interface FactoryPickupOrderLike {
+  repartidor_name?: string | null;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
+}
+
+export function isFactoryPickupForDeliveryCommission(order: FactoryPickupOrderLike) {
+  // Explicit pickup selection always wins, even if GPS was not captured
+  // or was captured later from another location by an administrator.
+  const normalizedRepartidor = normalizeLabel(order.repartidor_name);
+  if (normalizedRepartidor.includes('recojoenplanta')) {
+    return true;
+  }
+
+  const lat = Number(order.delivery_latitude);
+  const lng = Number(order.delivery_longitude);
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return false;
+  }
+
+  return (
+    distanceMeters(
+      lat,
+      lng,
+      FACTORY_LOCATION.lat,
+      FACTORY_LOCATION.lng,
+    ) <= FACTORY_LOCATION.radiusMeters
+  );
+}
