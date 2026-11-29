@@ -14,8 +14,8 @@ import { toast } from 'sonner';
 
 type Point = {lat:number;lng:number;time:string|null;speed:number|null};
 type Stop = {start:string|null;end:string|null;seconds:number;lat:number|null;lng:number|null};
-type Vehicle = {plate:string;available?:boolean;error?:string;groups?:number;distance?:string|null;topSpeed?:string|null;moving?:string|null;stopped?:string|null;engine?:string|null;firstMove?:string|null;lastMove?:string|null;stops?:Stop[];tracks?:Point[][];points?:Point[]};
-type Device = {plate:string;state:string;lastReport:string;speed:number|null};
+type Vehicle = {id:number;plate:string;available?:boolean;error?:string;groups?:number;distance?:string|null;topSpeed?:string|null;moving?:string|null;stopped?:string|null;engine?:string|null;firstMove?:string|null;lastMove?:string|null;stops?:Stop[];tracks?:Point[][];points?:Point[]};
+type Device = {id:number;plate:string;state:string|null;lastReport:string|null;speed:number|null};
 type Delivery = {id:string;customer_name:string;repartidor_name:string|null;delivered_at:string|null;delivery_latitude:number|null;delivery_longitude:number|null;total:number;is_factory_direct:boolean|null};
 const today=()=>new Date(Date.now()-5*3600000).toISOString().slice(0,10);
 const shift=(d:string,n:number)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
@@ -24,7 +24,7 @@ const localTime=(d:string|null)=>d?new Date(d).toLocaleTimeString('es-PE',{timeZ
 const gpsTime=(s:string|null)=>s?Date.parse(s.replace(' ','T')+'-05:00'):NaN;
 const distance=(s:string|null|undefined)=>s?Number.parseFloat(s.replace(',','.')):NaN;
 const money=(n:number)=>n.toLocaleString('es-PE',{style:'currency',currency:'PEN'});
-const color=(plate:string)=>plate==='CNL-773'?'#2563eb':'#059669';
+const color=(id:number)=>`hsl(${Math.round((id*137.508)%360)}, 70%, 43%)`;
 const coords=(d:Delivery)=>d.delivery_latitude!=null&&d.delivery_longitude!=null&&Number.isFinite(Number(d.delivery_latitude))&&Number.isFinite(Number(d.delivery_longitude))&&Math.abs(Number(d.delivery_latitude))<=90&&Math.abs(Number(d.delivery_longitude))<=180&&!(Number(d.delivery_latitude)===0&&Number(d.delivery_longitude)===0);
 function Fit({positions}:{positions:[number,number][]}) {
   const map=useMap();
@@ -42,6 +42,7 @@ export default function FleetLogisticsPage(){
   const [version,setVersion]=useState(0);
   const [vehicles,setVehicles]=useState<Vehicle[]>([]);
   const [devices,setDevices]=useState<Device[]>([]);
+  const [fleetSignature,setFleetSignature]=useState<string|null>(null);
   const [orders,setOrders]=useState<Delivery[]>([]);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -56,14 +57,33 @@ export default function FleetLogisticsPage(){
   useEffect(()=>{
     if(!allowed||!token)return;
     const ctrl=new AbortController();
-    setStatusError(false);
-    fetch('/api/fleet-history?mode=status',{headers:{Authorization:'Bearer '+token},signal:ctrl.signal,cache:'no-store'})
-      .then(async r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{if(!ctrl.signal.aborted)setDevices(d.devices||[])})
-      .catch(()=>{if(!ctrl.signal.aborted){setStatusError(true);setDevices([]);}});
-    return ()=>ctrl.abort();
+    let inFlight=false;
+    const refresh=async()=>{
+      if(inFlight||ctrl.signal.aborted)return;
+      inFlight=true;
+      try{
+        const r=await fetch('/api/fleet-history?mode=status',{headers:{Authorization:'Bearer '+token},signal:ctrl.signal,cache:'no-store'});
+        if(!r.ok)throw Error();
+        const d=await r.json();
+        if(!Array.isArray(d.devices))throw Error();
+        if(ctrl.signal.aborted)return;
+        const fleet=d.devices as Device[];
+        setDevices(fleet);
+        setFleetSignature(JSON.stringify(fleet.map(v=>[v.id,v.plate]).sort((a,b)=>Number(a[0])-Number(b[0]))));
+        setPlate(previous=>previous==='all'||fleet.some(v=>String(v.id)===previous)?previous:'all');
+        setStatusError(false);
+      }catch{
+        if(!ctrl.signal.aborted){setStatusError(true);setDevices([]);setFleetSignature(null);}
+      }finally{inFlight=false;}
+    };
+    void refresh();
+    const timer=window.setInterval(()=>{void refresh();},30000);
+    const focus=()=>{void refresh();};
+    window.addEventListener('focus',focus);
+    return ()=>{ctrl.abort();window.clearInterval(timer);window.removeEventListener('focus',focus);};
   },[allowed,token,version]);
   useEffect(()=>{
-    if(!allowed||!token||!valid)return;
+    if(!allowed||!token||!valid||fleetSignature===null)return;
     const ctrl=new AbortController();
     setLoading(true);setError('');setOrdersError('');setVehicles([]);setOrders([]);setLoadedRange('');
     const query=new URLSearchParams({from,to,plate:'all'});
@@ -89,8 +109,9 @@ export default function FleetLogisticsPage(){
       setLoadedRange(range);setLoading(false);
     });
     return ()=>ctrl.abort();
-  },[allowed,token,valid,range,from,to,user?.companyId,version]);
-  const selected=vehicles.filter(v=>plate==='all'||v.plate===plate);
+  },[allowed,token,valid,range,from,to,user?.companyId,version,fleetSignature]);
+  const activeVehicles=useMemo(()=>vehicles.filter(v=>devices.some(d=>d.id===v.id)).map(v=>({...v,plate:devices.find(d=>d.id===v.id)?.plate||v.plate})),[vehicles,devices]);
+  const selected=activeVehicles.filter(v=>plate==='all'||String(v.id)===plate);
   const available=selected.filter(v=>v.available&&!v.error);
   const km=available.reduce((sum,v)=>sum+(Number.isFinite(distance(v.distance))?distance(v.distance):0),0);
   const incomplete=selected.length===0||selected.some(v=>!v.available||!!v.error||!Number.isFinite(distance(v.distance)));
@@ -98,14 +119,14 @@ export default function FleetLogisticsPage(){
     if(!day)return [];
     return orders.filter(o=>!o.is_factory_direct).map(o=>{
       const t=Date.parse(o.delivered_at||'');
-      const candidates=coords(o)?vehicles.filter(v=>v.available&&v.points?.some(p=>Math.abs(gpsTime(p.time)-t)<=300000&&L.latLng(p.lat,p.lng).distanceTo(L.latLng(Number(o.delivery_latitude),Number(o.delivery_longitude)))<=200)).map(v=>v.plate):[];
-      return {order:o,plate:candidates.length===1?candidates[0]:null,ambiguous:candidates.length>1};
+      const candidates=coords(o)?activeVehicles.filter(v=>v.available&&v.points?.some(p=>Math.abs(gpsTime(p.time)-t)<=300000&&L.latLng(p.lat,p.lng).distanceTo(L.latLng(Number(o.delivery_latitude),Number(o.delivery_longitude)))<=200)):[];
+      return {order:o,plate:candidates.length===1?candidates[0].plate:null,vehicleId:candidates.length===1?candidates[0].id:null,ambiguous:candidates.length>1};
     });
-  },[day,orders,vehicles]);
-  const visibleMatches=matches.filter(m=>plate==='all'||m.plate===plate);
-  const positions=useMemo(()=>vehicles.filter(v=>plate==='all'||v.plate===plate).flatMap(v=>(v.tracks||[]).flatMap(track=>track.map(p=>[p.lat,p.lng] as [number,number]))),[vehicles,plate]);
-  const stops=selected.flatMap(v=>(v.stops||[]).map(s=>({...s,plate:v.plate}))).filter(s=>s.seconds>=20*60).sort((a,b)=>b.seconds-a.seconds);
-  const canShow=valid&&loadedRange===range&&!loading;
+  },[day,orders,activeVehicles]);
+  const visibleMatches=matches.filter(m=>plate==='all'||String(m.vehicleId)===plate);
+  const positions=useMemo(()=>activeVehicles.filter(v=>plate==='all'||String(v.id)===plate).flatMap(v=>(v.tracks||[]).flatMap(track=>track.map(p=>[p.lat,p.lng] as [number,number]))),[activeVehicles,plate]);
+  const stops=selected.flatMap(v=>(v.stops||[]).map(s=>({...s,plate:v.plate,id:v.id}))).filter(s=>s.seconds>=20*60).sort((a,b)=>b.seconds-a.seconds);
+  const canShow=valid&&fleetSignature!==null&&loadedRange===range&&!loading;
   async function exportReport(){
     if(!canShow||error||!selected.length)return;
     setExporting(true);
@@ -125,14 +146,16 @@ export default function FleetLogisticsPage(){
     <Card><CardContent className="p-4 flex flex-wrap gap-3 items-end">
       <div><label className="text-xs font-medium" htmlFor="fleet-from">Desde</label><Input id="fleet-from" type="date" max={today()} value={from} onChange={e=>setFrom(e.target.value)}/></div>
       <div><label className="text-xs font-medium" htmlFor="fleet-to">Hasta</label><Input id="fleet-to" type="date" max={today()} value={to} onChange={e=>setTo(e.target.value)}/></div>
-      <div><label htmlFor="fleet-plate" className="text-xs font-medium">Vehículo</label><select id="fleet-plate" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={plate} onChange={e=>setPlate(e.target.value)}><option value="all">Toda la flota</option><option>CNL-773</option><option>AVT-856</option></select></div>
+      <div><label htmlFor="fleet-plate" className="text-xs font-medium">Vehículo</label><select id="fleet-plate" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={plate} onChange={e=>setPlate(e.target.value)}><option value="all">Toda la flota ({devices.length})</option>{devices.map(d=><option key={d.id} value={String(d.id)}>{d.plate}{devices.filter(x=>x.plate===d.plate).length>1?' · ID '+d.id:''}</option>)}</select></div>
       <Button variant="outline" onClick={()=>{setFrom(today());setTo(today());}}>Hoy</Button><Button variant="outline" onClick={()=>{setFrom(shift(today(),-1));setTo(shift(today(),-1));}}>Ayer</Button><Button variant="outline" onClick={()=>{setFrom(shift(today(),-6));setTo(today());}}>7 días</Button><Button variant="outline" onClick={()=>{setFrom(today().slice(0,7)+'-01');setTo(today());}}>Este mes</Button><Button variant="outline" onClick={()=>setVersion(v=>v+1)}><RefreshCw className={'w-4 h-4 mr-2 '+(loading?'animate-spin':'')}/>Actualizar</Button>
       <p className="text-xs text-muted-foreground w-full">Hora de Perú · Hasta 31 días por consulta. Selecciona un solo día para visualizar recorridos y cruzar entregas.</p>
       {!valid&&<p className="text-sm text-destructive w-full">Intervalo inválido: selecciona hasta 31 días sin fechas futuras.</p>}
     </CardContent></Card>
-    <div className="grid md:grid-cols-2 gap-3">{['CNL-773','AVT-856'].map(p=>{const d=devices.find(x=>x.plate===p);return <Card key={p}><CardContent className="p-4 flex justify-between gap-2"><div><p className="font-bold">{p}</p><p className="text-xs text-muted-foreground">Último reporte actual: {d?.lastReport||'No disponible'}</p></div><span className={'text-xs font-semibold rounded-full px-3 py-1 h-fit '+(d?.state==='offline'?'bg-red-100 text-red-700':d?'bg-green-100 text-green-700':'bg-muted')}>{d?.state==='offline'?'Sin conexión':d?.state==='online'||d?.state==='ack'?'Reportando':d?.state||'Sin datos'}</span></CardContent></Card>})}</div>
-    {statusError&&<p className="text-sm text-destructive">No se pudo actualizar el estado actual de la flota.</p>}
-    {valid&&loading&&<Card><CardContent className="p-8 text-center">Consultando recorridos GPS y pedidos...</CardContent></Card>}
+    <div className="flex items-center justify-between gap-2 text-sm"><p className="font-semibold">Flota autorizada por SEGURIPER {fleetSignature!==null?'· '+devices.length+' unidades':''}</p><span className="text-xs text-muted-foreground">Sincronización automática cada 30 s</span></div>
+    <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">{devices.map(d=><Card key={d.id}><CardContent className="p-4 flex justify-between gap-2"><div><p className="font-bold flex items-center gap-2"><span className="inline-block h-3 w-3 rounded-full shrink-0" style={{background:color(d.id)}}/>{d.plate}</p><p className="text-xs text-muted-foreground">Último reporte actual: {d.lastReport||'No disponible'}</p></div><span className={'text-xs font-semibold rounded-full px-3 py-1 h-fit '+(d.state==='offline'?'bg-red-100 text-red-700':d.state==='online'||d.state==='ack'?'bg-green-100 text-green-700':'bg-muted')}>{d.state==='offline'?'Sin conexión':d.state==='online'||d.state==='ack'?'Reportando':d.state||'Sin datos'}</span></CardContent></Card>)}</div>
+    {fleetSignature!==null&&!devices.length&&<p className="text-sm text-muted-foreground">El usuario GPS no tiene vehículos asignados actualmente.</p>}
+    {statusError&&<p className="text-sm text-destructive">No se pudo verificar la flota autorizada. Se reintentará automáticamente; no se muestran unidades sin verificar.</p>}
+    {valid&&loading&&!statusError&&<Card><CardContent className="p-8 text-center">Consultando recorridos GPS y pedidos...</CardContent></Card>}
     {canShow&&<>
       {error&&<p className="text-sm text-destructive">{error}</p>}{ordersError&&<p className="text-sm text-destructive">{ordersError}</p>}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -141,10 +164,10 @@ export default function FleetLogisticsPage(){
         <Metric label="Ventas de la empresa" value={ordersError?'—':money(orders.reduce((n,o)=>n+Number(o.total||0),0))} note="Todos los pedidos entregados"/>
         <Metric label="Paradas de 20 min o más" value={available.length?stops.length:'—'} note="Incluye horarios fuera de reparto"/>
       </div>
-      <div className="grid lg:grid-cols-2 gap-4">{selected.map(v=><Card key={v.plate}><CardHeader><CardTitle className="flex items-center gap-2"><Truck style={{color:color(v.plate)}} className="w-5 h-5"/>{v.plate}</CardTitle></CardHeader><CardContent>{v.error||!v.available?<p className="text-sm text-muted-foreground">{v.error||'Sin registros GPS para el período; no implica que no se haya movido.'}</p>:<div className="grid grid-cols-2 gap-3"><Metric label="Distancia GPS" value={v.distance||'—'}/><Metric label="Velocidad máxima" value={v.topSpeed||'—'}/><Metric label="En movimiento" value={v.moving||'—'}/><Metric label="Detenido" value={v.stopped||'—'}/><Metric label="Horas de motor" value={v.engine||'—'}/><Metric label="Primer / último movimiento" value={day?time(v.firstMove)+' / '+time(v.lastMove):'Ver fechas'} note={!day?[v.firstMove,v.lastMove].filter(Boolean).join(' / '):'No equivale a salida / retorno a planta'}/>{day&&!ordersError&&(()=>{const m=matches.filter(m=>m.plate===v.plate);const sales=m.reduce((n,x)=>n+Number(x.order.total||0),0);return <><Metric label="Pedidos coincidentes" value={m.length} note="Inferencia GPS, no asignación confirmada"/><Metric label="Ventas / km estimadas" value={distance(v.distance)>0&&m.length?money(sales/distance(v.distance)):'—'} note="Solo pedidos coincidentes"/></>})()}</div>}</CardContent></Card>)}</div>
-      {day&&positions.length>0&&<Card><CardHeader><CardTitle className="flex items-center gap-2"><Route className="w-5 h-5"/> Recorrido registrado y entregas</CardTitle><p className="text-xs text-muted-foreground">Azul: CNL-773 · Verde: AVT-856 · Números en los detalles de entregas. Las líneas unen posiciones GPS, no una ruta calculada.</p></CardHeader><CardContent><div className="h-[460px] rounded-xl overflow-hidden"><MapContainer center={positions[0]} zoom={13} style={{height:'100%',width:'100%'}} scrollWheelZoom={false}><TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/><Fit positions={positions}/>{selected.flatMap(v=>(v.tracks||[]).map((track,i)=><Polyline key={v.plate+i} positions={track.map(p=>[p.lat,p.lng] as [number,number])} pathOptions={{color:color(v.plate),weight:4}}/>))}{visibleMatches.filter(m=>coords(m.order)).map((m,i)=><CircleMarker key={m.order.id} center={[Number(m.order.delivery_latitude),Number(m.order.delivery_longitude)]} radius={6} pathOptions={{color:m.plate?color(m.plate):'#64748b',fillOpacity:0.8}}><Popup>{i+1}. {m.order.customer_name}<br/>{localTime(m.order.delivered_at)} · {m.plate||'Sin atribuir'}</Popup></CircleMarker>)}</MapContainer></div></CardContent></Card>}
-      <Card><CardHeader><CardTitle className="flex gap-2 items-center"><AlertTriangle className="w-5 h-5 text-amber-600"/> Paradas prolongadas</CardTitle><p className="text-xs text-muted-foreground">Umbral de revisión: 20 minutos. Una parada no implica una incidencia; incluye descanso y estacionamiento nocturno.</p></CardHeader><CardContent className="overflow-x-auto">{stops.length?<table className="w-full text-sm"><thead className="text-left text-muted-foreground"><tr><th className="p-2">Placa</th><th className="p-2">Inicio</th><th className="p-2">Fin (Lima)</th><th className="p-2">Duración</th><th className="p-2">Ubicación</th></tr></thead><tbody>{stops.map((s,i)=><tr className="border-t" key={s.plate+i}><td className="p-2">{s.plate}</td><td className="p-2 whitespace-nowrap">{s.start||'—'}</td><td className="p-2 whitespace-nowrap">{s.end||'—'}</td><td className="p-2">{Math.round(s.seconds/60)} min</td><td className="p-2">{s.lat!=null&&s.lng!=null?<a target="_blank" rel="noreferrer" className="text-primary hover:underline" href={'https://www.google.com/maps?q='+s.lat+','+s.lng}>Ver mapa</a>:'—'}</td></tr>)}</tbody></table>:<p className="text-sm text-muted-foreground">{available.length?'No se registraron paradas de ese umbral.':'Sin historial GPS disponible.'}</p>}</CardContent></Card>
-      {day&&!ordersError&&<Card><CardHeader><CardTitle>Coincidencias entre GPS y pedidos</CardTitle><p className="text-xs text-muted-foreground">Estimación por proximidad de hasta 200 m y 5 min. Si ambos vehículos coinciden o no hay datos, no se atribuye el pedido. Los recojos en planta se excluyen. No sustituye una asignación explícita de vehículo.</p></CardHeader><CardContent><p className="text-sm mb-3">{matches.filter(m=>m.plate).length} coincidencias · {matches.filter(m=>!m.plate).length} sin atribuir · {orders.filter(o=>o.is_factory_direct).length} recojos en planta</p><div className="max-h-80 overflow-auto"><table className="w-full text-sm"><thead className="sticky top-0 bg-card text-left"><tr><th className="p-2">#</th><th className="p-2">Hora</th><th className="p-2">Cliente</th><th className="p-2">Vehículo estimado</th><th className="p-2">Venta</th></tr></thead><tbody>{visibleMatches.map((m,i)=><tr key={m.order.id} className="border-t"><td className="p-2">{i+1}</td><td className="p-2">{localTime(m.order.delivered_at)}</td><td className="p-2"><a href={'/orders/'+m.order.id} className="text-primary hover:underline">{m.order.customer_name}</a></td><td className="p-2">{m.plate||(m.ambiguous?'Ambiguo':'Sin atribuir')}</td><td className="p-2">{money(Number(m.order.total||0))}</td></tr>)}</tbody></table></div></CardContent></Card>}
+      <div className="grid lg:grid-cols-2 gap-4">{selected.map(v=><Card key={v.id}><CardHeader><CardTitle className="flex items-center gap-2"><Truck style={{color:color(v.id)}} className="w-5 h-5"/>{v.plate}</CardTitle></CardHeader><CardContent>{v.error||!v.available?<p className="text-sm text-muted-foreground">{v.error||'Sin registros GPS para el período; no implica que no se haya movido.'}</p>:<div className="grid grid-cols-2 gap-3"><Metric label="Distancia GPS" value={v.distance||'—'}/><Metric label="Velocidad máxima" value={v.topSpeed||'—'}/><Metric label="En movimiento" value={v.moving||'—'}/><Metric label="Detenido" value={v.stopped||'—'}/><Metric label="Horas de motor" value={v.engine||'—'}/><Metric label="Primer / último movimiento" value={day?time(v.firstMove)+' / '+time(v.lastMove):'Ver fechas'} note={!day?[v.firstMove,v.lastMove].filter(Boolean).join(' / '):'No equivale a salida / retorno a planta'}/>{day&&!ordersError&&(()=>{const m=matches.filter(m=>m.vehicleId===v.id);const sales=m.reduce((n,x)=>n+Number(x.order.total||0),0);return <><Metric label="Pedidos coincidentes" value={m.length} note="Inferencia GPS, no asignación confirmada"/><Metric label="Ventas / km estimadas" value={distance(v.distance)>0&&m.length?money(sales/distance(v.distance)):'—'} note="Solo pedidos coincidentes"/></>})()}</div>}</CardContent></Card>)}</div>
+      {day&&positions.length>0&&<Card><CardHeader><CardTitle className="flex items-center gap-2"><Route className="w-5 h-5"/> Recorrido registrado y entregas</CardTitle><p className="text-xs text-muted-foreground">Cada vehículo tiene su propio color. Los números corresponden a los detalles de entregas. Las líneas unen posiciones GPS, no una ruta calculada.</p></CardHeader><CardContent><div className="flex flex-wrap gap-3 pb-3 text-xs">{selected.map(v=><span key={v.id} className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full" style={{background:color(v.id)}}/>{v.plate}</span>)}</div><div className="h-[460px] rounded-xl overflow-hidden"><MapContainer center={positions[0]} zoom={13} style={{height:'100%',width:'100%'}} scrollWheelZoom={false}><TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/><Fit positions={positions}/>{selected.flatMap(v=>(v.tracks||[]).map((track,i)=><Polyline key={v.id+':'+i} positions={track.map(p=>[p.lat,p.lng] as [number,number])} pathOptions={{color:color(v.id),weight:4}}/>))}{visibleMatches.filter(m=>coords(m.order)).map((m,i)=><CircleMarker key={m.order.id} center={[Number(m.order.delivery_latitude),Number(m.order.delivery_longitude)]} radius={6} pathOptions={{color:m.vehicleId!==null?color(m.vehicleId):'#64748b',fillOpacity:0.8}}><Popup>{i+1}. {m.order.customer_name}<br/>{localTime(m.order.delivered_at)} · {m.plate||'Sin atribuir'}</Popup></CircleMarker>)}</MapContainer></div></CardContent></Card>}
+      <Card><CardHeader><CardTitle className="flex gap-2 items-center"><AlertTriangle className="w-5 h-5 text-amber-600"/> Paradas prolongadas</CardTitle><p className="text-xs text-muted-foreground">Umbral de revisión: 20 minutos. Una parada no implica una incidencia; incluye descanso y estacionamiento nocturno.</p></CardHeader><CardContent className="overflow-x-auto">{stops.length?<table className="w-full text-sm"><thead className="text-left text-muted-foreground"><tr><th className="p-2">Placa</th><th className="p-2">Inicio</th><th className="p-2">Fin (Lima)</th><th className="p-2">Duración</th><th className="p-2">Ubicación</th></tr></thead><tbody>{stops.map((s,i)=><tr className="border-t" key={s.id+':'+i}><td className="p-2">{s.plate}</td><td className="p-2 whitespace-nowrap">{s.start||'—'}</td><td className="p-2 whitespace-nowrap">{s.end||'—'}</td><td className="p-2">{Math.round(s.seconds/60)} min</td><td className="p-2">{s.lat!=null&&s.lng!=null?<a target="_blank" rel="noreferrer" className="text-primary hover:underline" href={'https://www.google.com/maps?q='+s.lat+','+s.lng}>Ver mapa</a>:'—'}</td></tr>)}</tbody></table>:<p className="text-sm text-muted-foreground">{available.length?'No se registraron paradas de ese umbral.':'Sin historial GPS disponible.'}</p>}</CardContent></Card>
+      {day&&!ordersError&&<Card><CardHeader><CardTitle>Coincidencias entre GPS y pedidos</CardTitle><p className="text-xs text-muted-foreground">Estimación por proximidad de hasta 200 m y 5 min. Si varios vehículos coinciden o no hay datos, no se atribuye el pedido. Los recojos en planta se excluyen. No sustituye una asignación explícita de vehículo.</p></CardHeader><CardContent><p className="text-sm mb-3">{matches.filter(m=>m.plate).length} coincidencias · {matches.filter(m=>!m.plate).length} sin atribuir · {orders.filter(o=>o.is_factory_direct).length} recojos en planta</p><div className="max-h-80 overflow-auto"><table className="w-full text-sm"><thead className="sticky top-0 bg-card text-left"><tr><th className="p-2">#</th><th className="p-2">Hora</th><th className="p-2">Cliente</th><th className="p-2">Vehículo estimado</th><th className="p-2">Venta</th></tr></thead><tbody>{visibleMatches.map((m,i)=><tr key={m.order.id} className="border-t"><td className="p-2">{i+1}</td><td className="p-2">{localTime(m.order.delivered_at)}</td><td className="p-2"><a href={'/orders/'+m.order.id} className="text-primary hover:underline">{m.order.customer_name}</a></td><td className="p-2">{m.plate||(m.ambiguous?'Ambiguo':'Sin atribuir')}</td><td className="p-2">{money(Number(m.order.total||0))}</td></tr>)}</tbody></table></div></CardContent></Card>}
     </>}
     {valid&&day&&user?.companyId&&<DeliveryGeostatistics key={from} fixedDate={from} showOperationalSummary/>}
   </div>;
