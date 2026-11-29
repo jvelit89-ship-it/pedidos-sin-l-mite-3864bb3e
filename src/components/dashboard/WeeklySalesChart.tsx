@@ -11,7 +11,19 @@ import { useSettings } from '@/contexts/SettingsContext';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
-import { BarChart3, TrendingUp, Loader2, Download, FileSpreadsheet } from 'lucide-react';
+import {
+  BarChart3,
+  TrendingUp,
+  Loader2,
+  Download,
+  FileSpreadsheet,
+  ShoppingCart,
+  ReceiptText,
+  Trophy,
+  CalendarDays,
+  PackageCheck,
+  Sparkles,
+} from 'lucide-react';
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { getBusinessDateKey } from '@/lib/limaTime';
@@ -34,6 +46,29 @@ interface Row {
 
 const DAY_LABELS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const DAY_LABELS_FULL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const MONTH_LABELS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const MONTH_LABELS_FULL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+function flattenDeliveredOrders(data: any[]): Row[] {
+  const flat: Row[] = [];
+  (data || []).forEach((o: any) => {
+    (o.order_items || []).forEach((it: any) => {
+      flat.push({
+        order_id: o.id,
+        customer_name: o.customer_name || '',
+        delivered_at: o.delivered_at,
+        created_at: o.created_at,
+        vendedor_name: o.vendedor_name,
+        quantity: Number(it.quantity) || 0,
+        unit_price: Number(it.unit_price) || 0,
+        total: Number(it.total) || 0,
+        product_id: it.product_id,
+        product_name: it.product_name,
+      });
+    });
+  });
+  return flat;
+}
 
 function downloadBlob(blob: Blob, fileName: string) {
   const href = URL.createObjectURL(blob);
@@ -101,6 +136,9 @@ export function WeeklySalesChart() {
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
+  const [monthlyRows, setMonthlyRows] = useState<Row[]>([]);
+  const [monthlyLoading, setMonthlyLoading] = useState(false);
+  const [comparisonYear, setComparisonYear] = useState(new Date().getFullYear());
   const [mode, setMode] = useState<RangeMode>('week');
   const [monthValue, setMonthValue] = useState(format(new Date(), 'yyyy-MM'));
   const [customStart, setCustomStart] = useState(format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd'));
@@ -142,24 +180,7 @@ export function WeeklySalesChart() {
 
         if (error) throw error;
 
-        const flat: Row[] = [];
-        (data || []).forEach((o: any) => {
-          (o.order_items || []).forEach((it: any) => {
-            flat.push({
-              order_id: o.id,
-              customer_name: o.customer_name || '',
-              delivered_at: o.delivered_at,
-              created_at: o.created_at,
-              vendedor_name: o.vendedor_name,
-              quantity: Number(it.quantity) || 0,
-              unit_price: Number(it.unit_price) || 0,
-              total: Number(it.total) || 0,
-              product_id: it.product_id,
-              product_name: it.product_name,
-            });
-          });
-        });
-        setRows(flat);
+        setRows(flattenDeliveredOrders(data || []));
       } catch (e) {
         console.error('WeeklySalesChart error', e);
         toast.error('No se pudieron cargar las ventas por día');
@@ -170,13 +191,42 @@ export function WeeklySalesChart() {
     fetchData();
   }, [user?.companyId, startDate, endDate]);
 
+  useEffect(() => {
+    const fetchMonthlyComparison = async () => {
+      if (!user?.companyId) return;
+      setMonthlyLoading(true);
+      try {
+        const from = new Date(`${comparisonYear}-01-01T00:00:00`);
+        const to = new Date(`${comparisonYear}-12-31T23:59:59.999`);
+
+        const { data, error } = await supabase
+          .from('orders')
+          .select('id, customer_name, delivered_at, created_at, vendedor_name, status, company_id, order_items(product_id, product_name, quantity, unit_price, total)')
+          .eq('company_id', user.companyId)
+          .eq('status', 'delivered')
+          .gte('delivered_at', from.toISOString())
+          .lte('delivered_at', to.toISOString());
+
+        if (error) throw error;
+        setMonthlyRows(flattenDeliveredOrders(data || []));
+      } catch (e) {
+        console.error('MonthlySalesComparison error', e);
+        toast.error('No se pudo cargar el comparativo mensual');
+      } finally {
+        setMonthlyLoading(false);
+      }
+    };
+
+    fetchMonthlyComparison();
+  }, [user?.companyId, comparisonYear]);
+
   const vendedores = useMemo(
-    () => Array.from(new Set(rows.map(r => r.vendedor_name).filter(Boolean))) as string[],
-    [rows]
+    () => Array.from(new Set([...rows, ...monthlyRows].map(r => r.vendedor_name).filter(Boolean))) as string[],
+    [rows, monthlyRows]
   );
   const products = useMemo(
-    () => Array.from(new Set(rows.map(r => r.product_name).filter(Boolean))) as string[],
-    [rows]
+    () => Array.from(new Set([...rows, ...monthlyRows].map(r => r.product_name).filter(Boolean))) as string[],
+    [rows, monthlyRows]
   );
 
   const filtered = useMemo(
