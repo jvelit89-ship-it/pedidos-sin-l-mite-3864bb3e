@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Send,
   Settings2,
+  Smile,
   ShieldAlert,
   Volume2,
   VolumeX,
@@ -52,6 +53,16 @@ interface ChatPreferences {
   last_read_at: string;
 }
 
+// A nudge is a one-shot important chat event, compatible with the existing message schema.
+const NUDGE_BODY = '🔔 Zumbido';
+const NUDGE_COOLDOWN_MS = 30000;
+const isNudge = (message: ChatMessage) => message.alert_level === 'important' && message.body === NUDGE_BODY;
+const EMOJI_GROUPS = [
+  { label: 'Frecuentes', emojis: ['😀','😂','😊','😍','😎','😉','😅','🤣','🙂','😇','🤔','😮','😢','😡','😴','🙄','🤩','🥳'] },
+  { label: 'Trabajo y respuestas', emojis: ['👍','👎','👌','🙌','👏','🤝','🙏','💪','✅','❌','⚠️','🚨','💯','🔥','❤️','👀','📌','📢'] },
+  { label: 'Pedidos y reparto', emojis: ['🚚','📦','📍','🗺️','⏰','⏳','📞','📲','💰','💵','🧾','💧','🧊','🏭','🏠','🔧','🎉','⭐'] },
+];
+
 const DEFAULT_PREFS: ChatPreferences = {
   sound_enabled: true,
   vibration_enabled: true,
@@ -88,11 +99,20 @@ export default function InternalChatDock() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState('');
+  const [showEmojis, setShowEmojis] = useState(false);
+  const [nudgeNotice, setNudgeNotice] = useState<ChatMessage | null>(null);
+  const [nudgeCooldown, setNudgeCooldown] = useState(0);
   const [alertLevel, setAlertLevel] = useState<AlertLevel>('normal');
   const [unreadCount, setUnreadCount] = useState(0);
   const [pendingSuperAlert, setPendingSuperAlert] = useState<ChatMessage | null>(null);
   const [acknowledgedIds, setAcknowledgedIds] = useState<Set<string>>(new Set());
 
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const nudgeTimerRef = useRef<number | null>(null);
+  const lastNudgeRef = useRef(0);
+  const sendingRef = useRef(false);
+  const seenNudgesRef = useRef(new Set<string>());
+  const lastReceivedNudgeRef = useRef(0);
   const audioContextRef = useRef<AudioContext | null>(null);
   const superAlertTimerRef = useRef<number | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -100,6 +120,14 @@ export default function InternalChatDock() {
   const preferencesRef = useRef(preferences);
 
   const canSendSuperAlert = user?.role === 'admin' || user?.role === 'superadmin';
+
+  useEffect(() => {
+    if (!nudgeCooldown) return;
+    const timer = window.setInterval(() => setNudgeCooldown(Math.max(0, Math.ceil((lastNudgeRef.current + NUDGE_COOLDOWN_MS - Date.now()) / 1000))), 1000);
+    return () => window.clearInterval(timer);
+  }, [nudgeCooldown > 0]);
+
+  useEffect(() => () => { if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current); }, []);
 
   useEffect(() => {
     openRef.current = open;
@@ -127,7 +155,7 @@ export default function InternalChatDock() {
     };
   }, [unlockAudio]);
 
-  const playPulse = useCallback((level: AlertLevel) => {
+  const playPulse = useCallback((level: AlertLevel | 'nudge') => {
     if (!preferencesRef.current.sound_enabled) return;
 
     if (!audioContextRef.current) audioContextRef.current = getAudioContext();
@@ -135,7 +163,9 @@ export default function InternalChatDock() {
     if (!ctx || ctx.state !== 'running') return;
 
     const pattern =
-      level === 'super'
+      level === 'nudge'
+        ? [{ at: 0, freq: 130, length: 0.19 }, { at: 0.22, freq: 190, length: 0.19 }, { at: 0.44, freq: 130, length: 0.26 }]
+        : level === 'super'
         ? [
             { at: 0, freq: 760, length: 0.15 },
             { at: 0.2, freq: 980, length: 0.18 },
@@ -152,11 +182,11 @@ export default function InternalChatDock() {
     for (const tone of pattern) {
       const oscillator = ctx.createOscillator();
       const gain = ctx.createGain();
-      oscillator.type = level === 'super' ? 'square' : 'sine';
+      oscillator.type = level === 'nudge' ? 'sawtooth' : level === 'super' ? 'square' : 'sine';
       oscillator.frequency.value = tone.freq;
       gain.gain.setValueAtTime(0.0001, ctx.currentTime + tone.at);
       gain.gain.exponentialRampToValueAtTime(
-        level === 'super' ? 0.12 : 0.06,
+        level === 'super' ? 0.12 : level === 'nudge' ? 0.08 : 0.06,
         ctx.currentTime + tone.at + 0.015,
       );
       gain.gain.exponentialRampToValueAtTime(
@@ -170,10 +200,12 @@ export default function InternalChatDock() {
     }
   }, []);
 
-  const vibrateFor = useCallback((level: AlertLevel) => {
+  const vibrateFor = useCallback((level: AlertLevel | 'nudge') => {
     if (!preferencesRef.current.vibration_enabled || !vibrationSupported()) return;
 
-    if (level === 'super') {
+    if (level === 'nudge') {
+      navigator.vibrate([180, 80, 180, 80, 280]);
+    } else if (level === 'super') {
       navigator.vibrate([300, 120, 300, 120, 650, 180, 300]);
     } else if (level === 'important') {
       navigator.vibrate([180, 90, 220]);
@@ -181,6 +213,20 @@ export default function InternalChatDock() {
       navigator.vibrate(110);
     }
   }, []);
+
+  const receiveNudge = useCallback((message: ChatMessage) => {
+    if (seenNudgesRef.current.has(message.id)) return;
+    seenNudgesRef.current.add(message.id);
+    if (seenNudgesRef.current.size > 500) seenNudgesRef.current.delete(seenNudgesRef.current.values().next().value!);
+    // Protect recipients from repeated group nudges, without dropping chat history.
+    if (Date.now() - lastReceivedNudgeRef.current < 3000) return;
+    lastReceivedNudgeRef.current = Date.now();
+    setNudgeNotice(message);
+    playPulse('nudge');
+    vibrateFor('nudge');
+    if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current);
+    nudgeTimerRef.current = window.setTimeout(() => setNudgeNotice(null), 4500);
+  }, [playPulse, vibrateFor]);
 
   const stopSuperAlert = useCallback(() => {
     if (superAlertTimerRef.current) {
@@ -303,6 +349,11 @@ export default function InternalChatDock() {
 
       const loadedMessages = ((messageRows || []) as ChatMessage[]).reverse();
       setMessages(loadedMessages);
+      const latestOwnNudge = [...loadedMessages].reverse().find(m => m.sender_user_id === user.id && isNudge(m));
+      if (latestOwnNudge) {
+        lastNudgeRef.current = Math.max(lastNudgeRef.current, Date.parse(latestOwnNudge.created_at));
+        setNudgeCooldown(Math.max(0, Math.ceil((lastNudgeRef.current + NUDGE_COOLDOWN_MS - Date.now()) / 1000)));
+      }
 
       const superIds = loadedMessages
         .filter((message) => message.alert_level === 'super' && message.sender_user_id !== user.id)
@@ -378,7 +429,9 @@ export default function InternalChatDock() {
             setUnreadCount((prev) => prev + 1);
           }
 
-          if (incoming.alert_level === 'super') {
+          if (isNudge(incoming)) {
+            receiveNudge(incoming);
+          } else if (incoming.alert_level === 'super') {
             startSuperAlert(incoming);
           } else {
             playPulse(incoming.alert_level);
@@ -391,7 +444,7 @@ export default function InternalChatDock() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [markRead, playPulse, startSuperAlert, user?.companyId, user?.id, vibrateFor]);
+  }, [markRead, playPulse, receiveNudge, startSuperAlert, user?.companyId, user?.id, vibrateFor]);
 
   useEffect(() => {
     if (!open) return;
@@ -475,6 +528,46 @@ export default function InternalChatDock() {
     user?.role,
   ]);
 
+  const sendNudge = useCallback(async () => {
+    if (!user?.id || !user.companyId || sending || sendingRef.current) return;
+    if (Date.now() - lastNudgeRef.current < NUDGE_COOLDOWN_MS) return;
+    sendingRef.current = true;
+    setSending(true);
+    try {
+      unlockAudio();
+      const { error } = await (supabase as any).from('internal_chat_messages').insert({
+        company_id: user.companyId,
+        sender_user_id: user.id,
+        sender_name: user.name || user.email || 'Usuario',
+        sender_role: user.role,
+        body: NUDGE_BODY,
+        alert_level: 'important',
+      });
+      if (error) throw error;
+      lastNudgeRef.current = Date.now();
+      setNudgeCooldown(30);
+      toast.success('Zumbido enviado al equipo');
+    } catch {
+      toast.error('No se pudo enviar el zumbido');
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }, [user, sending, unlockAudio]);
+
+  const insertEmoji = (emoji: string) => {
+    const field = textareaRef.current;
+    const start = field?.selectionStart ?? draft.length;
+    const end = field?.selectionEnd ?? start;
+    const next = draft.slice(0, start) + emoji + draft.slice(end);
+    if (next.length > 2000) return;
+    setDraft(next);
+    window.requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
+
   const testAlerts = useCallback(() => {
     unlockAudio();
     playPulse('important');
@@ -492,6 +585,14 @@ export default function InternalChatDock() {
 
   return (
     <>
+      <style>{`@keyframes chat-nudge-shake { 0%,100% {transform:translateX(0)} 15%,45%,75% {transform:translateX(-5px)} 30%,60%,90% {transform:translateX(5px)} } @media (prefers-reduced-motion:reduce) { .chat-nudge-shake { animation:none !important; } } .chat-nudge-shake {animation:chat-nudge-shake .48s ease-in-out 2;}`}</style>
+      {nudgeNotice && !open && (
+        <div role="status" className="chat-nudge-shake fixed bottom-36 right-4 z-[65] flex max-w-[calc(100%-2rem)] items-center gap-3 rounded-xl border border-amber-300 bg-card p-3 shadow-xl md:bottom-24">
+          <BellRing className="h-6 w-6 shrink-0 text-amber-600" />
+          <div><p className="font-semibold text-sm">¡Zumbido!</p><p className="text-xs text-muted-foreground">{nudgeNotice.sender_name} llama tu atención</p></div>
+          <Button size="sm" variant="outline" onClick={() => { setOpen(true); unlockAudio(); setNudgeNotice(null); }}>Ver chat</Button>
+        </div>
+      )}
       {pendingSuperAlert && (
         <div className="fixed bottom-36 right-4 z-[70] w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-right-4 md:bottom-24">
           <div className="overflow-hidden rounded-2xl border-2 border-red-500 bg-red-50 shadow-2xl">
@@ -545,6 +646,7 @@ export default function InternalChatDock() {
           'fixed right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full shadow-xl transition hover:scale-105 md:bottom-6 md:right-6',
           'bottom-20 bg-primary text-primary-foreground',
           pendingSuperAlert && 'bg-red-600 ring-4 ring-red-300',
+          nudgeNotice && 'chat-nudge-shake ring-4 ring-amber-300',
         )}
       >
         {pendingSuperAlert ? (
@@ -598,6 +700,12 @@ export default function InternalChatDock() {
             </SheetHeader>
           </div>
 
+          {nudgeNotice && (
+            <div role="status" className="chat-nudge-shake flex items-center gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-amber-900">
+              <BellRing className="h-5 w-5 shrink-0" /><span className="flex-1 text-sm font-semibold">¡Zumbido de {nudgeNotice.sender_name}!</span>
+              <button type="button" aria-label="Cerrar zumbido" onClick={() => setNudgeNotice(null)}><X className="h-4 w-4" /></button>
+            </div>
+          )}
           {showSettings && (
             <div className="space-y-3 border-b bg-muted/30 p-4">
               <div className="flex items-center justify-between gap-3">
@@ -654,6 +762,7 @@ export default function InternalChatDock() {
               <Button variant="outline" size="sm" className="w-full" onClick={testAlerts}>
                 Probar sonido y vibración
               </Button>
+              <Button variant="outline" size="sm" className="w-full" onClick={() => { unlockAudio(); playPulse('nudge'); vibrateFor('nudge'); }}><BellRing className="h-4 w-4 mr-2" /> Probar zumbido</Button>
             </div>
           )}
 
@@ -676,7 +785,8 @@ export default function InternalChatDock() {
                 latestMessages.map((message) => {
                   const mine = message.sender_user_id === user.id;
                   const isSuper = message.alert_level === 'super';
-                  const isImportant = message.alert_level === 'important';
+                  const isBuzz = isNudge(message);
+                  const isImportant = message.alert_level === 'important' && !isBuzz;
                   const acknowledged = acknowledgedIds.has(message.id);
 
                   return (
@@ -712,6 +822,7 @@ export default function InternalChatDock() {
                           >
                             {roleLabel[message.sender_role] || message.sender_role}
                           </span>
+                          {isBuzz && <Badge className="h-5 bg-amber-500 px-1.5 text-[9px] text-white">ZUMBIDO</Badge>}
                           {isImportant && (
                             <Badge
                               variant="outline"
@@ -728,7 +839,7 @@ export default function InternalChatDock() {
                         </div>
 
                         <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-                          {message.body}
+                          {isBuzz ? (mine ? '🔔 Enviaste un zumbido al equipo' : '🔔 Te enviaron un zumbido') : message.body}
                         </p>
 
                         <div
@@ -810,8 +921,14 @@ export default function InternalChatDock() {
               </div>
             )}
 
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <Button type="button" variant={showEmojis ? 'secondary' : 'outline'} size="sm" onClick={() => setShowEmojis(v => !v)} aria-expanded={showEmojis}><Smile className="mr-1.5 h-4 w-4 text-amber-500" /> Emojis</Button>
+              <Button type="button" variant="outline" size="sm" className="border-amber-300 text-amber-700 dark:text-amber-400" onClick={() => void sendNudge()} disabled={sending || loading || nudgeCooldown > 0} title="Enviar un zumbido a todo el equipo"><BellRing className="mr-1.5 h-4 w-4" /> {nudgeCooldown > 0 ? `Zumbido (${nudgeCooldown}s)` : 'Zumbido'}</Button>
+            </div>
+            {showEmojis && <div className="mb-2 max-h-48 space-y-2 overflow-y-auto rounded-lg border bg-muted/20 p-2" aria-label="Selector de emojis">{EMOJI_GROUPS.map(group => <div key={group.label}><p className="px-1 text-[10px] font-semibold uppercase text-muted-foreground">{group.label}</p><div className="grid grid-cols-9 gap-1">{group.emojis.map(emoji => <button key={emoji} type="button" onMouseDown={e => e.preventDefault()} onClick={() => insertEmoji(emoji)} aria-label={'Insertar '+emoji} className="flex h-8 items-center justify-center rounded text-xl hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary">{emoji}</button>)}</div></div>)}</div>}
             <div className="flex items-end gap-2">
               <Textarea
+                ref={textareaRef}
                 value={draft}
                 maxLength={2000}
                 rows={2}
