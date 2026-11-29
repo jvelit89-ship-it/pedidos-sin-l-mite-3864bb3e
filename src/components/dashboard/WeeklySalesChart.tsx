@@ -842,6 +842,77 @@ export function WeeklySalesChart() {
           </div>
         ) : (
           <>
+            {/* 1. Executive summary for the selected range */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <h4 className="text-sm font-semibold flex items-center gap-2">
+                  <PackageCheck className="w-4 h-4 text-primary" />
+                  Resumen general del período
+                </h4>
+                <span className="text-xs text-muted-foreground">
+                  {activeDays} día{activeDays === 1 ? '' : 's'} con ventas
+                </span>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+                <div className="rounded-xl border bg-card p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <PackageCheck className="w-4 h-4" />
+                    <span className="text-xs">Unidades</span>
+                  </div>
+                  <p className="mt-1 text-xl font-bold">{totalUnits.toLocaleString('es-PE')}</p>
+                </div>
+                <div className="rounded-xl border bg-card p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <ReceiptText className="w-4 h-4" />
+                    <span className="text-xs">Venta total</span>
+                  </div>
+                  <p className="mt-1 text-xl font-bold">{formatCurrency(totalRevenue)}</p>
+                </div>
+                <div className="rounded-xl border bg-card p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <ShoppingCart className="w-4 h-4" />
+                    <span className="text-xs">Pedidos</span>
+                  </div>
+                  <p className="mt-1 text-xl font-bold">{totalOrders.toLocaleString('es-PE')}</p>
+                </div>
+                <div className="rounded-xl border bg-card p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <ReceiptText className="w-4 h-4" />
+                    <span className="text-xs">Ticket promedio</span>
+                  </div>
+                  <p className="mt-1 text-xl font-bold">{formatCurrency(averageTicket)}</p>
+                </div>
+                <div className="rounded-xl border bg-card p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Trophy className="w-4 h-4" />
+                    <span className="text-xs">Producto líder</span>
+                  </div>
+                  <p className="mt-1 text-sm font-bold leading-tight line-clamp-2">
+                    {topProduct?.name || 'Sin ventas'}
+                  </p>
+                  {topProduct && (
+                    <p className="mt-1 text-xs text-muted-foreground">{topProduct.qty} unidades</p>
+                  )}
+                </div>
+                <div className="rounded-xl border bg-card p-3">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <CalendarDays className="w-4 h-4" />
+                    <span className="text-xs">Mejor día</span>
+                  </div>
+                  <p className="mt-1 text-sm font-bold">{bestDay?.dayFull || 'Sin ventas'}</p>
+                  {bestDay && (
+                    <p className="mt-1 text-xs text-muted-foreground">{formatCurrency(bestDay.monto)}</p>
+                  )}
+                </div>
+              </div>
+              {vendedor === 'all' && topSeller && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Vendedor líder del rango: <span className="font-semibold text-foreground">{topSeller.name}</span>
+                  {' · '}{formatCurrency(topSeller.amount)} · {topSeller.orderCount} pedidos
+                </p>
+              )}
+            </div>
+
             <div ref={chartRef} className="w-full h-72 bg-white">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={dayData}>
@@ -888,20 +959,193 @@ export function WeeklySalesChart() {
               </div>
             </div>
 
+            {/* 2. Consolidated product summary */}
             <div>
-              <h4 className="text-sm font-semibold mb-2">Ranking de productos en el rango</h4>
+              <div className="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <h4 className="text-sm font-semibold flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-primary" />
+                  Top productos del período
+                </h4>
+                <span className="text-xs text-muted-foreground">
+                  Top 3 = {topThreeShare.toFixed(1)}% de las unidades
+                </span>
+              </div>
               {weeklyRanking.length === 0 ? (
                 <p className="text-sm text-muted-foreground italic">Sin datos en el rango.</p>
               ) : (
-                <div className="space-y-1">
-                  {weeklyRanking.slice(0, 10).map((p, i) => (
-                    <div key={p.name} className="flex items-center gap-3 text-sm p-2 rounded bg-muted/30">
-                      <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold">
-                        {i + 1}
+                <div className="overflow-hidden rounded-xl border">
+                  <div className="hidden md:grid grid-cols-[48px_minmax(0,1fr)_110px_120px_120px_120px] gap-3 bg-muted/60 px-3 py-2 text-xs font-semibold text-muted-foreground">
+                    <span>#</span>
+                    <span>Producto</span>
+                    <span className="text-right">Unidades</span>
+                    <span className="text-right">Monto</span>
+                    <span className="text-right">Participación</span>
+                    <span className="text-right">Prom./día</span>
+                  </div>
+                  <div className="divide-y">
+                    {weeklyRanking.slice(0, 10).map((p, i) => {
+                      const share = totalUnits > 0 ? (p.qty / totalUnits) * 100 : 0;
+                      const dailyAverage = activeDays > 0 ? p.qty / activeDays : 0;
+                      return (
+                        <div
+                          key={p.name}
+                          className="grid grid-cols-[36px_minmax(0,1fr)_auto] md:grid-cols-[48px_minmax(0,1fr)_110px_120px_120px_120px] gap-3 items-center px-3 py-2.5 text-sm"
+                        >
+                          <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold">
+                            {i + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{p.name}</p>
+                            <p className="md:hidden text-xs text-muted-foreground">
+                              {formatCurrency(p.total)} · {share.toFixed(1)}% · Prom. {dailyAverage.toFixed(1)}/día
+                            </p>
+                          </div>
+                          <span className="font-semibold text-right">{p.qty.toLocaleString('es-PE')} u</span>
+                          <span className="hidden md:block text-right text-muted-foreground">{formatCurrency(p.total)}</span>
+                          <span className="hidden md:block text-right font-medium">{share.toFixed(1)}%</span>
+                          <span className="hidden md:block text-right text-muted-foreground">{dailyAverage.toFixed(1)}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 3. Month-to-month comparison */}
+            <div className="rounded-xl border p-4">
+              <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <h4 className="text-sm font-semibold flex items-center gap-2">
+                    <BarChart3 className="w-4 h-4 text-primary" />
+                    Ventas por Mes
+                  </h4>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Comparativo mensual por fecha real de entrega · respeta los filtros de vendedor y producto
+                  </p>
+                </div>
+                <div className="w-full md:w-40">
+                  <Label className="text-xs">Año</Label>
+                  <Select value={String(comparisonYear)} onValueChange={(value) => setComparisonYear(Number(value))}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Array.from({ length: 5 }, (_, index) => new Date().getFullYear() - index).map(year => (
+                        <SelectItem key={year} value={String(year)}>{year}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {monthlyLoading ? (
+                <div className="flex items-center justify-center py-12">
+                  <Loader2 className="w-7 h-7 animate-spin text-primary" />
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+                    <div className="rounded-lg bg-muted/40 p-3">
+                      <p className="text-xs text-muted-foreground">Unidades {comparisonYear}</p>
+                      <p className="text-lg font-bold">{yearTotals.units.toLocaleString('es-PE')}</p>
+                    </div>
+                    <div className="rounded-lg bg-muted/40 p-3">
+                      <p className="text-xs text-muted-foreground">Ventas {comparisonYear}</p>
+                      <p className="text-lg font-bold">{formatCurrency(yearTotals.amount)}</p>
+                    </div>
+                    <div className="rounded-lg bg-muted/40 p-3">
+                      <p className="text-xs text-muted-foreground">Pedidos {comparisonYear}</p>
+                      <p className="text-lg font-bold">{yearTotals.orders.toLocaleString('es-PE')}</p>
+                    </div>
+                    <div className="rounded-lg bg-muted/40 p-3">
+                      <p className="text-xs text-muted-foreground">Mejor mes</p>
+                      <p className="text-lg font-bold">{bestMonth?.monthFull || 'Sin ventas'}</p>
+                      {bestMonth && (
+                        <p className="text-xs text-muted-foreground">{formatCurrency(bestMonth.amount)}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="h-72 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={monthlyData}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                        <XAxis dataKey="month" />
+                        <YAxis yAxisId="left" />
+                        <YAxis yAxisId="right" orientation="right" tickFormatter={(value) => `S/${value}`} />
+                        <Tooltip
+                          formatter={(value: any, name: string) =>
+                            name === 'Monto (S/)'
+                              ? formatCurrency(Number(value))
+                              : `${Number(value).toLocaleString('es-PE')} u.`
+                          }
+                          labelFormatter={(label, payload) => payload?.[0]?.payload?.monthFull || label}
+                        />
+                        <Legend />
+                        <Bar yAxisId="left" dataKey="units" name="Unidades" fill="#2563EB" radius={[5, 5, 0, 0]} />
+                        <Bar yAxisId="right" dataKey="amount" name="Monto (S/)" fill="#22C55E" radius={[5, 5, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="mt-3 overflow-x-auto rounded-lg border">
+                    <table className="w-full min-w-[720px] text-sm">
+                      <thead className="bg-muted/60 text-xs text-muted-foreground">
+                        <tr>
+                          <th className="px-3 py-2 text-left">Mes</th>
+                          <th className="px-3 py-2 text-right">Pedidos</th>
+                          <th className="px-3 py-2 text-right">Unidades</th>
+                          <th className="px-3 py-2 text-right">Venta</th>
+                          <th className="px-3 py-2 text-right">Ticket prom.</th>
+                          <th className="px-3 py-2 text-right">Vs. mes anterior</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {monthlyData.map(month => (
+                          <tr key={month.month} className={cn(bestMonth?.monthIndex === month.monthIndex && month.amount > 0 ? 'bg-primary/5' : '')}>
+                            <td className="px-3 py-2 font-medium">
+                              {month.monthFull}
+                              {bestMonth?.monthIndex === month.monthIndex && month.amount > 0 && (
+                                <span className="ml-2 text-[10px] font-bold text-primary">MEJOR MES</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right">{month.orderCount}</td>
+                            <td className="px-3 py-2 text-right">{month.units.toLocaleString('es-PE')}</td>
+                            <td className="px-3 py-2 text-right font-medium">{formatCurrency(month.amount)}</td>
+                            <td className="px-3 py-2 text-right">{formatCurrency(month.averageTicket)}</td>
+                            <td className={cn(
+                              'px-3 py-2 text-right font-medium',
+                              month.variation !== null && month.variation > 0 && 'text-emerald-600',
+                              month.variation !== null && month.variation < 0 && 'text-red-600',
+                            )}>
+                              {month.variation === null ? '—' : `${month.variation >= 0 ? '+' : ''}${month.variation.toFixed(1)}%`}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* 4. Small automatic analysis */}
+            <div className="rounded-xl border bg-primary/5 p-4">
+              <h4 className="text-sm font-semibold flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-primary" />
+                Análisis rápido
+              </h4>
+              {automaticAnalysis.length === 0 ? (
+                <p className="mt-2 text-sm text-muted-foreground">Aún no hay suficientes ventas para generar conclusiones.</p>
+              ) : (
+                <div className="mt-3 grid gap-2 md:grid-cols-2">
+                  {automaticAnalysis.map((insight, index) => (
+                    <div key={index} className="flex gap-2 rounded-lg bg-background/80 p-3 text-sm">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                        {index + 1}
                       </span>
-                      <span className="flex-1 truncate">{p.name}</span>
-                      <span className="font-semibold">{p.qty} u</span>
-                      <span className="text-muted-foreground w-24 text-right">{formatCurrency(p.total)}</span>
+                      <p className="leading-relaxed">{insight}</p>
                     </div>
                   ))}
                 </div>
