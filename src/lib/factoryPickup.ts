@@ -6,6 +6,11 @@ export const FACTORY_LOCATION = {
   radiusMeters: 200,
 } as const;
 
+// Business rule effective date.
+// Historical deliveries before this date keep the commission calculation
+// they originally had, even if their saved GPS is inside the factory radius.
+export const FACTORY_PICKUP_COMMISSION_RULE_START = '2026-11-29T00:00:00-05:00';
+
 function normalizeLabel(value: string | null | undefined) {
   return (value || '')
     .normalize('NFD')
@@ -36,13 +41,23 @@ export function distanceMeters(
 
 export interface FactoryPickupOrderLike {
   repartidor_name?: string | null;
+  delivered_at?: string | null;
   delivery_latitude?: number | null;
   delivery_longitude?: number | null;
 }
 
 export function isFactoryPickupForDeliveryCommission(order: FactoryPickupOrderLike) {
-  // Explicit pickup selection always wins, even if GPS was not captured
-  // or was captured later from another location by an administrator.
+  // Do not rewrite history. The new no-delivery-commission rule only applies
+  // to deliveries from 29/11/2026 onward (Lima time).
+  const deliveredAt = order.delivered_at ? new Date(order.delivered_at).getTime() : NaN;
+  const ruleStart = new Date(FACTORY_PICKUP_COMMISSION_RULE_START).getTime();
+
+  if (!Number.isFinite(deliveredAt) || deliveredAt < ruleStart) {
+    return false;
+  }
+
+  // Explicit pickup selection always wins from the effective date onward,
+  // even if GPS was not captured or was later captured elsewhere.
   const normalizedRepartidor = normalizeLabel(order.repartidor_name);
   if (normalizedRepartidor.includes('recojoenplanta')) {
     return true;
