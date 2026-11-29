@@ -28,6 +28,7 @@ import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, addDays } fro
 import { es } from 'date-fns/locale';
 import { getBusinessDateKey } from '@/lib/limaTime';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 
 type RangeMode = 'week' | 'lastweek' | 'month' | 'custom';
 
