@@ -20,6 +20,7 @@ const RepartidorBlockOverlay = lazy(() =>
 const SellerDeliveryNotificationWatcher = lazy(() =>
   import('@/components/SellerDeliveryNotificationWatcher').then((module) => ({ default: module.SellerDeliveryNotificationWatcher }))
 );
+const InternalChatDock = lazy(() => import('@/components/InternalChatDock'));
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -76,6 +77,9 @@ export function AppLayout({ children }: AppLayoutProps) {
       </main>
       <Suspense fallback={null}>
         <BottomNavigation />
+      </Suspense>
+      <Suspense fallback={null}>
+        <InternalChatDock />
       </Suspense>
       <AppFooter />
     </div>
