@@ -8,6 +8,7 @@ import { handleError } from '@/lib/error-handler';
 
 
 const AuthPage = lazy(() => import('./pages/AuthPage'));
+const FleetLogisticsPage = lazy(() => import('./pages/FleetLogisticsPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const OrdersPage = lazy(() => import('./pages/OrdersPage'));
 const OrderDetailPage = lazy(() => import('./pages/OrderDetailPage'));
@@ -96,6 +97,7 @@ const App = () => {
                   <Route element={<ProtectedAppShell />}>
                     <Route path="/companies" element={<CompaniesPage />} />
                     <Route path="/dashboard" element={<DashboardPage />} />
+                    <Route path="/fleet" element={<FleetLogisticsPage />} />
                     <Route path="/orders" element={<OrdersPage />} />
                     <Route path="/orders/new" element={<NewOrderPage />} />
                     <Route path="/orders/:id" element={<OrderDetailPage />} />
