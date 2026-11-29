@@ -28,6 +28,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
 };
 
 const routePreloaders: Record<string, () => Promise<unknown>> = {
+  '/fleet': () => import('@/pages/FleetLogisticsPage'),
   '/companies': () => import('@/pages/CompaniesPage'),
   '/dashboard': () => import('@/pages/DashboardPage'),
   '/orders': () => import('@/pages/OrdersPage'),
@@ -56,7 +57,7 @@ export function BottomNavigation() {
   const { user } = useAuth();
   const { settings } = useSettings();
   if (!user) return null;
-  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role)).slice(0, 5);
+  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role) || (item.path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com')).slice(0, 5);
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border md:hidden safe-area-bottom">
@@ -88,7 +89,7 @@ export function DesktopSidebar() {
   const { user, logout } = useAuth();
   const { settings } = useSettings();
   if (!user) return null;
-  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
+  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role) || (item.path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com'));
 
   // Check if impersonating to add top padding
   const isImpersonating = sessionStorage.getItem('is_impersonating') === 'true';
