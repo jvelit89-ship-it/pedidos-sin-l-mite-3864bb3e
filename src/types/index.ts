@@ -280,11 +280,11 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { path: '/fleet', label: 'Control de flota', labelEn: 'Fleet control', icon: 'Truck', roles: ['superadmin'] },
   { path: '/companies', label: 'Empresas', labelEn: 'Companies', icon: 'Building2', roles: ['superadmin'] },
   { path: '/dashboard', label: 'Dashboard', labelEn: 'Dashboard', icon: 'LayoutDashboard', roles: ['admin', 'vendedor'] },
   { path: '/orders', label: 'Pedidos', labelEn: 'Orders', icon: 'ShoppingCart', roles: ['admin', 'vendedor', 'operario', 'repartidor'] },
   { path: '/deliveries', label: 'Entregas', labelEn: 'Deliveries', icon: 'Truck', roles: ['admin', 'repartidor'] },
+  { path: '/fleet', label: 'Control de flota', labelEn: 'Fleet control', icon: 'Truck', roles: ['superadmin'] },
   { path: '/route', label: 'Ruta', labelEn: 'Route', icon: 'Route', roles: ['repartidor'] },
   { path: '/inventory', label: 'Inventario', labelEn: 'Inventory', icon: 'Package', roles: ['admin', 'vendedor', 'operario'] },
   { path: '/purchases', label: 'Compras', labelEn: 'Purchases', icon: 'ShoppingBag', roles: ['admin'] },
