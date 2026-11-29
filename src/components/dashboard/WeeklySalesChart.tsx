@@ -71,6 +71,45 @@ function flattenDeliveredOrders(data: any[]): Row[] {
   return flat;
 }
 
+// Delivery reports use the calendar date in Peru, independent of browser timezone.
+const LIMA_OFFSET_MS = 5 * 60 * 60 * 1000;
+function limaCalendarKey(value: string | Date): string {
+  return new Date(new Date(value).getTime() - LIMA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+const ORDER_PAGE_SIZE = 500;
+async function fetchAllDeliveredOrders(companyId: string, start: string, endExclusive: string): Promise<Row[]> {
+  const rows: Row[] = [];
+  let lastId: string | undefined;
+  let expectedCount: number | null = null;
+  let fetchedCount = 0;
+  while (true) {
+    let query = supabase
+      .from('orders')
+      .select('id, customer_name, delivered_at, created_at, vendedor_name, status, company_id, order_items(product_id, product_name, quantity, unit_price, total)', lastId ? {} : { count: 'exact' })
+      .eq('company_id', companyId)
+      .eq('status', 'delivered')
+      .gte('delivered_at', start)
+      .lt('delivered_at', endExclusive)
+      .order('id', { ascending: true })
+      .limit(ORDER_PAGE_SIZE);
+    if (lastId) query = query.gt('id', lastId);
+    const { data, error, count } = await query;
+    if (error) throw error;
+    if (!lastId) expectedCount = count;
+    if (!data?.length) break;
+    const nextId = data[data.length - 1].id;
+    if (nextId === lastId) throw new Error('La paginación no avanzó');
+    fetchedCount += data.length;
+    rows.push(...flattenDeliveredOrders(data));
+    lastId = nextId;
+  }
+  if (expectedCount !== null && fetchedCount !== expectedCount) {
+    throw new Error('El historial cambió durante la consulta; vuelve a cargarlo');
+  }
+  return rows;
+}
+
 function downloadBlob(blob: Blob, fileName: string) {
   const href = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -138,8 +177,14 @@ export function WeeklySalesChart() {
   const [exporting, setExporting] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [monthlyRows, setMonthlyRows] = useState<Row[]>([]);
-  const [monthlyLoading, setMonthlyLoading] = useState(false);
-  const [comparisonYear, setComparisonYear] = useState(new Date().getFullYear());
+  const [monthlyLoading, setMonthlyLoading] = useState(true);
+  const [monthlyError, setMonthlyError] = useState(false);
+  const [periodError, setPeriodError] = useState(false);
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const currentLimaYear = Number(limaCalendarKey(new Date()).slice(0, 4));
+  const [comparisonYear, setComparisonYear] = useState(currentLimaYear);
+  const [firstHistoryYear, setFirstHistoryYear] = useState<number | null>(null);
+  const [undatedCount, setUndatedCount] = useState<number | null>(null);
   const [mode, setMode] = useState<RangeMode>('week');
   const [monthValue, setMonthValue] = useState(format(new Date(), 'yyyy-MM'));
   const [customStart, setCustomStart] = useState(format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd'));
@@ -162,64 +207,79 @@ export function WeeklySalesChart() {
   }, [mode, monthValue, customStart, customEnd]);
 
   useEffect(() => {
+    let cancelled = false;
+    if (!user?.companyId) { setRows([]); return; }
     const fetchData = async () => {
-      if (!user?.companyId) return;
       setLoading(true);
+      setPeriodError(false);
+      setRows([]);
       try {
-        const from = new Date(startDate);
-        from.setHours(0, 0, 0, 0);
-        const to = new Date(endDate);
-        to.setHours(23, 59, 59, 999);
-
-        const { data, error } = await supabase
-          .from('orders')
-          .select('id, customer_name, delivered_at, created_at, vendedor_name, status, company_id, order_items(product_id, product_name, quantity, unit_price, total)')
-          .eq('company_id', user.companyId)
-          .eq('status', 'delivered')
-          .gte('delivered_at', from.toISOString())
-          .lte('delivered_at', to.toISOString());
-
-        if (error) throw error;
-
-        setRows(flattenDeliveredOrders(data || []));
+        const from = new Date(format(startDate, 'yyyy-MM-dd') + 'T00:00:00-05:00').toISOString();
+        const to = new Date(format(addDays(endDate, 1), 'yyyy-MM-dd') + 'T00:00:00-05:00').toISOString();
+        const result = await fetchAllDeliveredOrders(user.companyId, from, to);
+        if (!cancelled) setRows(result);
       } catch (e) {
-        console.error('WeeklySalesChart error', e);
-        toast.error('No se pudieron cargar las ventas por día');
+        if (!cancelled) {
+          setPeriodError(true);
+          console.error('WeeklySalesChart error', e);
+          toast.error('No se pudieron cargar las ventas por día');
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
-    fetchData();
-  }, [user?.companyId, startDate, endDate]);
+    void fetchData();
+    return () => { cancelled = true; };
+  }, [user?.companyId, startDate, endDate, reloadVersion]);
 
   useEffect(() => {
+    let cancelled = false;
+    if (!user?.companyId) { setMonthlyRows([]); return; }
     const fetchMonthlyComparison = async () => {
-      if (!user?.companyId) return;
       setMonthlyLoading(true);
+      setMonthlyError(false);
+      setMonthlyRows([]);
       try {
-        const from = new Date(`${comparisonYear}-01-01T00:00:00`);
-        const to = new Date(`${comparisonYear}-12-31T23:59:59.999`);
-
-        const { data, error } = await supabase
-          .from('orders')
-          .select('id, customer_name, delivered_at, created_at, vendedor_name, status, company_id, order_items(product_id, product_name, quantity, unit_price, total)')
-          .eq('company_id', user.companyId)
-          .eq('status', 'delivered')
-          .gte('delivered_at', from.toISOString())
-          .lte('delivered_at', to.toISOString());
-
-        if (error) throw error;
-        setMonthlyRows(flattenDeliveredOrders(data || []));
+        const from = new Date(`${comparisonYear}-01-01T00:00:00-05:00`).toISOString();
+        const to = new Date(`${comparisonYear + 1}-01-01T00:00:00-05:00`).toISOString();
+        const result = await fetchAllDeliveredOrders(user.companyId, from, to);
+        if (!cancelled) setMonthlyRows(result);
       } catch (e) {
-        console.error('MonthlySalesComparison error', e);
-        toast.error('No se pudo cargar el comparativo mensual');
+        if (!cancelled) {
+          setMonthlyError(true);
+          console.error('MonthlySalesComparison error', e);
+          toast.error('No se pudo cargar el historial mensual completo');
+        }
       } finally {
-        setMonthlyLoading(false);
+        if (!cancelled) setMonthlyLoading(false);
       }
     };
+    void fetchMonthlyComparison();
+    return () => { cancelled = true; };
+  }, [user?.companyId, comparisonYear, reloadVersion]);
 
-    fetchMonthlyComparison();
-  }, [user?.companyId, comparisonYear]);
+  useEffect(() => {
+    let cancelled = false;
+    setFirstHistoryYear(null);
+    setUndatedCount(null);
+    if (!user?.companyId) return;
+    const companyId = user.companyId;
+    void (async () => {
+      const [earliest, undated] = await Promise.all([
+        supabase.from('orders').select('delivered_at')
+          .eq('company_id', companyId).eq('status', 'delivered')
+          .not('delivered_at', 'is', null).order('delivered_at', { ascending: true }).limit(1),
+        supabase.from('orders').select('id', { count: 'exact', head: true })
+          .eq('company_id', companyId).eq('status', 'delivered').is('delivered_at', null),
+      ]);
+      if (cancelled) return;
+      if (!earliest.error && earliest.data?.[0]?.delivered_at) {
+        setFirstHistoryYear(Number(limaCalendarKey(earliest.data[0].delivered_at).slice(0, 4)));
+      }
+      if (!undated.error) setUndatedCount(undated.count);
+    })().catch(e => console.error('Sales history metadata error', e));
+    return () => { cancelled = true; };
+  }, [user?.companyId, reloadVersion]);
 
   const vendedores = useMemo(
     () => Array.from(new Set([...rows, ...monthlyRows].map(r => r.vendedor_name).filter(Boolean))) as string[],
@@ -250,8 +310,8 @@ export function WeeklySalesChart() {
     }));
 
     filtered.forEach(r => {
-      const d = new Date(r.delivered_at || r.created_at);
-      const idx = (d.getDay() + 6) % 7;
+      const d = new Date(limaCalendarKey(r.delivered_at || r.created_at) + 'T12:00:00Z');
+      const idx = (d.getUTCDay() + 6) % 7;
       const b = buckets[idx];
       b.cantidad += r.quantity;
       b.monto += r.total;
@@ -366,8 +426,10 @@ export function WeeklySalesChart() {
     }));
 
     monthlyFiltered.forEach(row => {
-      const date = new Date(row.delivered_at || row.created_at);
-      const monthIndex = date.getMonth();
+      if (!row.delivered_at) return;
+      const dateKey = limaCalendarKey(row.delivered_at);
+      if (Number(dateKey.slice(0, 4)) !== comparisonYear) return;
+      const monthIndex = Number(dateKey.slice(5, 7)) - 1;
       const bucket = buckets[monthIndex];
       bucket.units += row.quantity;
       bucket.amount += row.total;
@@ -398,7 +460,7 @@ export function WeeklySalesChart() {
         variation,
       };
     });
-  }, [monthlyFiltered]);
+  }, [monthlyFiltered, comparisonYear]);
 
   const yearTotals = useMemo(() => ({
     units: monthlyData.reduce((sum, month) => sum + month.units, 0),
@@ -475,7 +537,11 @@ export function WeeklySalesChart() {
   ]);
 
   const exportExcel = async () => {
-    if (filtered.length === 0) {
+    if (loading || monthlyLoading || periodError || monthlyError) {
+      toast.error('Espera a que se cargue el historial completo antes de exportar');
+      return;
+    }
+    if (filtered.length === 0 && monthlyFiltered.length === 0) {
       toast.info('No hay ventas para exportar con los filtros actuales');
       return;
     }
@@ -765,7 +831,7 @@ export function WeeklySalesChart() {
               size="sm"
               className="gap-2"
               onClick={exportExcel}
-              disabled={loading || exporting || filtered.length === 0}
+              disabled={loading || monthlyLoading || periodError || monthlyError || exporting || (filtered.length === 0 && monthlyFiltered.length === 0)}
             >
               {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}
               <span>{exporting ? 'Generando...' : 'Excel (.xlsx)'}</span>
@@ -837,6 +903,12 @@ export function WeeklySalesChart() {
           </p>
         </div>
 
+        {periodError && (
+          <div className="flex items-center gap-3 text-sm text-destructive">
+            No se pudo verificar el período seleccionado.
+            <Button variant="outline" size="sm" onClick={() => setReloadVersion(v => v + 1)}>Reintentar</Button>
+          </div>
+        )}
         {loading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -1022,7 +1094,7 @@ export function WeeklySalesChart() {
                     Ventas por Mes
                   </h4>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Comparativo mensual por fecha real de entrega · respeta los filtros de vendedor y producto
+                    Comparativo mensual por fecha real de entrega (hora de Perú) · respeta los filtros de vendedor y producto
                   </p>
                 </div>
                 <div className="w-full md:w-40">
@@ -1032,7 +1104,7 @@ export function WeeklySalesChart() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {Array.from({ length: 5 }, (_, index) => new Date().getFullYear() - index).map(year => (
+                      {Array.from({ length: currentLimaYear - Math.min(currentLimaYear - 4, firstHistoryYear ?? currentLimaYear, comparisonYear) + 1 }, (_, index) => currentLimaYear - index).map(year => (
                         <SelectItem key={year} value={String(year)}>{year}</SelectItem>
                       ))}
                     </SelectContent>
@@ -1040,9 +1112,19 @@ export function WeeklySalesChart() {
                 </div>
               </div>
 
+              {undatedCount !== null && undatedCount > 0 && (
+                <p className="mb-3 text-xs text-amber-700 dark:text-amber-400">
+                  Hay {undatedCount.toLocaleString('es-PE')} pedidos entregados sin fecha real de entrega en el historial de la empresa. No se asignan a un mes hasta verificar su fecha.
+                </p>
+              )}
               {monthlyLoading ? (
                 <div className="flex items-center justify-center py-12">
                   <Loader2 className="w-7 h-7 animate-spin text-primary" />
+                </div>
+              ) : monthlyError ? (
+                <div className="py-8 text-center space-y-3">
+                  <p className="text-sm text-destructive">No se pudo verificar el historial completo. No se mostrarán totales parciales.</p>
+                  <Button variant="outline" size="sm" onClick={() => setReloadVersion(v => v + 1)}>Reintentar</Button>
                 </div>
               ) : (
                 <>
