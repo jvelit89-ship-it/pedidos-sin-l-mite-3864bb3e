@@ -315,6 +315,163 @@ export function WeeklySalesChart() {
 
   const totalUnits = dayData.reduce((s, d) => s + d.cantidad, 0);
   const totalRevenue = dayData.reduce((s, d) => s + d.monto, 0);
+  const totalOrders = useMemo(() => new Set(filtered.map(r => r.order_id)).size, [filtered]);
+  const averageTicket = totalOrders > 0 ? totalRevenue / totalOrders : 0;
+  const activeDays = deliveryDays.length;
+
+  const topProduct = weeklyRanking[0] || null;
+  const topThreeUnits = weeklyRanking.slice(0, 3).reduce((sum, item) => sum + item.qty, 0);
+  const topThreeShare = totalUnits > 0 ? (topThreeUnits / totalUnits) * 100 : 0;
+
+  const bestDay = useMemo(() => {
+    return [...dayData]
+      .filter(day => day.monto > 0 || day.cantidad > 0)
+      .sort((a, b) => b.monto - a.monto || b.cantidad - a.cantidad)[0] || null;
+  }, [dayData]);
+
+  const sellerRanking = useMemo(() => {
+    const map = new Map<string, { name: string; units: number; amount: number; orders: Set<string> }>();
+    filtered.forEach(row => {
+      const name = row.vendedor_name || 'Sin vendedor';
+      const current = map.get(name) || { name, units: 0, amount: 0, orders: new Set<string>() };
+      current.units += row.quantity;
+      current.amount += row.total;
+      current.orders.add(row.order_id);
+      map.set(name, current);
+    });
+    return Array.from(map.values())
+      .map(item => ({ ...item, orderCount: item.orders.size }))
+      .sort((a, b) => b.amount - a.amount || b.units - a.units);
+  }, [filtered]);
+
+  const topSeller = sellerRanking[0] || null;
+
+  const monthlyFiltered = useMemo(
+    () => monthlyRows.filter(r =>
+      (vendedor === 'all' || r.vendedor_name === vendedor) &&
+      (product === 'all' || r.product_name === product)
+    ),
+    [monthlyRows, vendedor, product]
+  );
+
+  const monthlyData = useMemo(() => {
+    const buckets = MONTH_LABELS.map((month, index) => ({
+      month,
+      monthFull: MONTH_LABELS_FULL[index],
+      monthIndex: index,
+      units: 0,
+      amount: 0,
+      orders: new Set<string>(),
+    }));
+
+    monthlyFiltered.forEach(row => {
+      const date = new Date(row.delivered_at || row.created_at);
+      const monthIndex = date.getMonth();
+      const bucket = buckets[monthIndex];
+      bucket.units += row.quantity;
+      bucket.amount += row.total;
+      bucket.orders.add(row.order_id);
+    });
+
+    return buckets.map((bucket, index) => {
+      const orderCount = bucket.orders.size;
+      const previousAmount = index > 0 ? buckets[index - 1].amount : 0;
+      let variation: number | null = null;
+
+      if (index > 0) {
+        if (previousAmount > 0) {
+          variation = ((bucket.amount - previousAmount) / previousAmount) * 100;
+        } else if (bucket.amount === 0) {
+          variation = 0;
+        }
+      }
+
+      return {
+        month: bucket.month,
+        monthFull: bucket.monthFull,
+        monthIndex: bucket.monthIndex,
+        units: bucket.units,
+        amount: bucket.amount,
+        orderCount,
+        averageTicket: orderCount > 0 ? bucket.amount / orderCount : 0,
+        variation,
+      };
+    });
+  }, [monthlyFiltered]);
+
+  const yearTotals = useMemo(() => ({
+    units: monthlyData.reduce((sum, month) => sum + month.units, 0),
+    amount: monthlyData.reduce((sum, month) => sum + month.amount, 0),
+    orders: monthlyData.reduce((sum, month) => sum + month.orderCount, 0),
+  }), [monthlyData]);
+
+  const bestMonth = useMemo(() => {
+    return [...monthlyData]
+      .filter(month => month.amount > 0 || month.units > 0)
+      .sort((a, b) => b.amount - a.amount || b.units - a.units)[0] || null;
+  }, [monthlyData]);
+
+  const latestMonthWithSales = useMemo(() => {
+    for (let i = monthlyData.length - 1; i >= 0; i -= 1) {
+      if (monthlyData[i].amount > 0 || monthlyData[i].units > 0) return monthlyData[i];
+    }
+    return null;
+  }, [monthlyData]);
+
+  const automaticAnalysis = useMemo(() => {
+    const insights: string[] = [];
+
+    if (bestDay) {
+      insights.push(
+        `${bestDay.dayFull} fue el día con mayor facturación del rango: ${formatCurrency(bestDay.monto)} y ${bestDay.cantidad} unidades.`
+      );
+    }
+
+    if (topProduct) {
+      const share = totalUnits > 0 ? (topProduct.qty / totalUnits) * 100 : 0;
+      insights.push(
+        `${topProduct.name} fue el producto más vendido con ${topProduct.qty} unidades (${share.toFixed(1)}% del total de unidades).`
+      );
+    }
+
+    if (topSeller && vendedor === 'all') {
+      insights.push(
+        `${topSeller.name} lideró la facturación del rango con ${formatCurrency(topSeller.amount)} en ${topSeller.orderCount} pedidos.`
+      );
+    }
+
+    if (topThreeShare > 0) {
+      insights.push(
+        `Los 3 productos principales concentraron ${topThreeShare.toFixed(1)}% de las unidades vendidas en el período.`
+      );
+    }
+
+    if (bestMonth) {
+      insights.push(
+        `${bestMonth.monthFull} es el mejor mes de ${comparisonYear} por facturación: ${formatCurrency(bestMonth.amount)} y ${bestMonth.units} unidades.`
+      );
+    }
+
+    if (latestMonthWithSales?.variation !== null && latestMonthWithSales?.variation !== undefined) {
+      const direction = latestMonthWithSales.variation >= 0 ? 'creció' : 'disminuyó';
+      insights.push(
+        `En ${latestMonthWithSales.monthFull}, la facturación ${direction} ${Math.abs(latestMonthWithSales.variation).toFixed(1)}% frente al mes anterior.`
+      );
+    }
+
+    return insights;
+  }, [
+    bestDay,
+    topProduct,
+    topSeller,
+    topThreeShare,
+    bestMonth,
+    comparisonYear,
+    latestMonthWithSales,
+    totalUnits,
+    vendedor,
+    formatCurrency,
+  ]);
 
   const exportExcel = async () => {
     if (filtered.length === 0) {
