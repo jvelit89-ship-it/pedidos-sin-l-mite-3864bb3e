@@ -257,10 +257,10 @@ function DeliveryHistoryList({ deliveries, selectedDate }: { deliveries: TodayDe
   );
 }
 
-export function DeliveryGeostatistics() {
+export function DeliveryGeostatistics({ showOperationalSummary = false, fixedDate }: { showOperationalSummary?: boolean; fixedDate?: string } = {}) {
   const { user } = useAuth();
   const companyId = user?.companyId ?? null;
-  const [selectedDate, setSelectedDate] = useState(getTodayLimaDateKey);
+  const [selectedDate, setSelectedDate] = useState(() => fixedDate || getTodayLimaDateKey());
   const [todayKey, setTodayKey] = useState(getTodayLimaDateKey);
   const [driver, setDriver] = useState('all');
   const [allDeliveries, setAllDeliveries] = useState<TodayDelivery[]>([]);
@@ -277,11 +277,11 @@ export function DeliveryGeostatistics() {
       const next = getTodayLimaDateKey();
       if (next !== todayKey) {
         setTodayKey(next);
-        setSelectedDate(d => d === todayKey ? next : d);
+        if (!fixedDate) setSelectedDate(d => d === todayKey ? next : d);
       }
     }, 30_000);
     return () => window.clearInterval(timer);
-  }, [todayKey]);
+  }, [todayKey, fixedDate]);
 
   const fetchDeliveries = useCallback(async (silent = false) => {
     const request = ++generation.current;
@@ -488,7 +488,7 @@ export function DeliveryGeostatistics() {
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-2 mt-3">
-          <div className="space-y-1">
+          {!fixedDate && <><div className="space-y-1">
             <label htmlFor="delivery-history-date" className="text-xs font-medium text-muted-foreground">Fecha de entrega · Perú</label>
             <div className="flex items-center gap-1">
               <Button variant="outline" size="icon" aria-label="Día anterior" onClick={() => setSelectedDate(d => shiftDate(d, -1))}><ChevronLeft className="w-4 h-4" /></Button>
@@ -497,7 +497,7 @@ export function DeliveryGeostatistics() {
             </div>
           </div>
           <Button variant="outline" onClick={() => setSelectedDate(shiftDate(todayKey, -1))}>Ayer</Button>
-          <Button variant={isToday ? 'default' : 'outline'} onClick={() => setSelectedDate(todayKey)}>Hoy</Button>
+          <Button variant={isToday ? 'default' : 'outline'} onClick={() => setSelectedDate(todayKey)}>Hoy</Button></>}
           <div className="space-y-1">
             <label htmlFor="delivery-history-driver" className="text-xs font-medium text-muted-foreground">Repartidor</label>
             <select id="delivery-history-driver" value={driver} onChange={e => setDriver(e.target.value)} className="flex h-10 max-w-full rounded-md border bg-background px-3 text-sm">
@@ -607,7 +607,7 @@ export function DeliveryGeostatistics() {
         )}
 
         <DeliveryHistoryList deliveries={todayDeliveries} selectedDate={selectedDate} />
-        <section className="border-t p-4 space-y-4">
+        {showOperationalSummary && <section className="border-t p-4 space-y-4">
           <div>
             <h3 className="font-semibold flex items-center gap-2"><Route className="w-4 h-4 text-primary" /> Resumen operativo del día</h3>
             <p className="text-xs text-muted-foreground">Basado en las entregas e intentos registrados en la fecha seleccionada.</p>
@@ -629,7 +629,7 @@ export function DeliveryGeostatistics() {
             {longest && <p className="text-sm flex gap-2 items-start"><Timer className="w-4 h-4 shrink-0 mt-0.5" /><span>Mayor pausa entre entregas: <strong>{durationLabel(longest.minutes)}</strong>, de {longest.from.customer_name} a {longest.delivery.customer_name} ({limaTime(longest.from.delivered_at)}–{limaTime(longest.delivery.delivered_at)}). Revisar; no implica por sí sola una incidencia.</span></p>}
             {attemptError ? <p className="text-sm text-destructive">No fue posible consultar el historial de intentos bloqueados. Actualiza para reintentar.</p> : visibleAttempts.length ? <div className="overflow-auto max-h-72"><table className="w-full min-w-[620px] text-xs"><thead className="bg-muted/40"><tr><th className="p-2 text-left">Hora</th><th className="p-2 text-left">Cliente / repartidor</th><th className="p-2 text-left">Motivo registrado</th><th className="p-2 text-right">Distancia al cliente</th></tr></thead><tbody>{visibleAttempts.map(a => <tr key={a.id} className="border-t"><td className="p-2">{limaTime(a.created_at)}</td><td className="p-2"><a className="text-primary hover:underline" href={`/orders/${a.order_id}`}>{a.customer_name || a.order_id.slice(0,8)}</a><p className="text-muted-foreground">{a.repartidor_name || 'Sin repartidor'}</p></td><td className="p-2">{a.reason || 'Intento bloqueado sin motivo detallado'}</td><td className="p-2 text-right">{a.distance_m == null ? '—' : Math.round(a.distance_m) + ' m'}</td></tr>)}</tbody></table></div> : <p className="text-sm text-muted-foreground">No se encontraron intentos bloqueados registrados para esta fecha y filtro.</p>}
           </div>
-        </section>
+        </section>}
         </>)}
       </CardContent>
     </Card>
