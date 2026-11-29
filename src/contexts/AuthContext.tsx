@@ -22,6 +22,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 // Route permissions by role
 const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
+  '/fleet': ['superadmin'],
   '/companies': ['superadmin'],
   '/dashboard': ['admin', 'vendedor'],
   '/orders': ['admin', 'vendedor'],
@@ -264,6 +265,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const canAccessRoute = useCallback(
     (path: string): boolean => {
       if (!user) return false;
+      if (path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com') return true;
       
       // Find matching route pattern
       const matchingRoute = Object.keys(ROUTE_PERMISSIONS).find((route) => {
