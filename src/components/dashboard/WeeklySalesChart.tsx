@@ -490,7 +490,7 @@ export function WeeklySalesChart() {
       workbook.title = 'Reporte de ventas';
 
       const summary = workbook.addWorksheet('Resumen', {
-        views: [{ state: 'frozen', ySplit: 7 }],
+        views: [{ state: 'frozen', ySplit: 9 }],
       });
 
       summary.columns = [
@@ -520,13 +520,30 @@ export function WeeklySalesChart() {
       summary.getCell('E5').value = totalRevenue;
       summary.getCell('E5').numFmt = '"S/"#,##0.00';
       summary.getCell('G5').value = 'Pedidos entregados';
-      summary.getCell('H5').value = new Set(filtered.map(r => r.order_id)).size;
+      summary.getCell('H5').value = totalOrders;
 
-      ['A4','D4','A5','D5','G5'].forEach(cell => {
+      summary.getCell('A6').value = 'Ticket promedio';
+      summary.getCell('B6').value = averageTicket;
+      summary.getCell('B6').numFmt = '"S/"#,##0.00';
+      summary.getCell('D6').value = 'Producto líder';
+      summary.getCell('E6').value = topProduct?.name || 'Sin ventas';
+      summary.getCell('G6').value = 'Mejor día';
+      summary.getCell('H6').value = bestDay
+        ? `${bestDay.dayFull} · ${formatCurrency(bestDay.monto)}`
+        : 'Sin ventas';
+
+      summary.getCell('A7').value = 'Vendedor líder';
+      summary.getCell('B7').value = vendedor === 'all' ? (topSeller?.name || 'Sin ventas') : vendedor;
+      summary.getCell('D7').value = 'Top 3 productos';
+      summary.getCell('E7').value = `${topThreeShare.toFixed(1)}% de las unidades`;
+      summary.getCell('G7').value = 'Días con ventas';
+      summary.getCell('H7').value = activeDays;
+
+      ['A4','D4','A5','D5','G5','A6','D6','G6','A7','D7','G7'].forEach(cell => {
         summary.getCell(cell).font = { bold: true, color: { argb: 'FF1E3A8A' } };
       });
 
-      const dailyHeaderRow = 7;
+      const dailyHeaderRow = 9;
       const header = summary.getRow(dailyHeaderRow);
       header.values = ['Fecha entrega', 'Día', 'Pedidos', 'Unidades', 'Monto (S/)'];
       styleHeader(header);
@@ -628,6 +645,8 @@ export function WeeklySalesChart() {
         { header: 'Producto', key: 'product', width: 42 },
         { header: 'Unidades', key: 'units', width: 14 },
         { header: 'Monto', key: 'amount', width: 18 },
+        { header: 'Participación', key: 'share', width: 16 },
+        { header: 'Prom. unidades/día', key: 'dailyAvg', width: 20 },
       ];
       styleHeader(ranking.getRow(1));
       weeklyRanking.forEach((p, index) => {
@@ -636,11 +655,74 @@ export function WeeklySalesChart() {
           product: p.name,
           units: p.qty,
           amount: p.total,
+          share: totalUnits > 0 ? p.qty / totalUnits : 0,
+          dailyAvg: activeDays > 0 ? p.qty / activeDays : 0,
         });
         row.getCell('D').numFmt = '"S/"#,##0.00';
+        row.getCell('E').numFmt = '0.0%';
+        row.getCell('F').numFmt = '0.0';
       });
 
-      [summary, detail, ranking].forEach(sheet => {
+      const monthly = workbook.addWorksheet('Ventas mensuales');
+      monthly.columns = [
+        { header: 'Mes', key: 'month', width: 16 },
+        { header: 'Pedidos', key: 'orders', width: 14 },
+        { header: 'Unidades', key: 'units', width: 14 },
+        { header: 'Monto', key: 'amount', width: 18 },
+        { header: 'Ticket promedio', key: 'ticket', width: 18 },
+        { header: 'Var. vs mes anterior', key: 'variation', width: 22 },
+      ];
+      styleHeader(monthly.getRow(1));
+      monthly.views = [{ state: 'frozen', ySplit: 1 }];
+
+      monthlyData.forEach(month => {
+        const row = monthly.addRow({
+          month: `${month.monthFull} ${comparisonYear}`,
+          orders: month.orderCount,
+          units: month.units,
+          amount: month.amount,
+          ticket: month.averageTicket,
+          variation: month.variation === null ? null : month.variation / 100,
+        });
+        row.getCell('D').numFmt = '"S/"#,##0.00';
+        row.getCell('E').numFmt = '"S/"#,##0.00';
+        row.getCell('F').numFmt = '0.0%';
+      });
+
+      monthly.addRow({});
+      const monthlyTotalRow = monthly.addRow({
+        month: `TOTAL ${comparisonYear}`,
+        orders: yearTotals.orders,
+        units: yearTotals.units,
+        amount: yearTotals.amount,
+        ticket: yearTotals.orders > 0 ? yearTotals.amount / yearTotals.orders : 0,
+      });
+      monthlyTotalRow.font = { bold: true };
+      monthlyTotalRow.getCell('D').numFmt = '"S/"#,##0.00';
+      monthlyTotalRow.getCell('E').numFmt = '"S/"#,##0.00';
+
+      const analysis = workbook.addWorksheet('Análisis');
+      analysis.columns = [
+        { width: 8 },
+        { width: 100 },
+      ];
+      analysis.mergeCells('A1:B1');
+      analysis.getCell('A1').value = 'ANÁLISIS AUTOMÁTICO DE VENTAS';
+      analysis.getCell('A1').font = { size: 18, bold: true, color: { argb: 'FF0F172A' } };
+      analysis.getCell('A1').alignment = { horizontal: 'center' };
+      analysis.mergeCells('A2:B2');
+      analysis.getCell('A2').value = `Rango visible: ${format(startDate, 'dd/MM/yyyy')} al ${format(endDate, 'dd/MM/yyyy')} · Comparativo mensual: ${comparisonYear}`;
+      analysis.getCell('A2').font = { italic: true, color: { argb: 'FF64748B' } };
+      analysis.getCell('A2').alignment = { horizontal: 'center' };
+
+      automaticAnalysis.forEach((insight, index) => {
+        analysis.getCell(`A${index + 4}`).value = index + 1;
+        analysis.getCell(`A${index + 4}`).font = { bold: true, color: { argb: 'FF2563EB' } };
+        analysis.getCell(`B${index + 4}`).value = insight;
+        analysis.getCell(`B${index + 4}`).alignment = { wrapText: true, vertical: 'top' };
+      });
+
+      [summary, detail, ranking, monthly, analysis].forEach(sheet => {
         sheet.eachRow(row => {
           row.alignment = { ...row.alignment, vertical: 'middle' };
         });
@@ -656,7 +738,7 @@ export function WeeklySalesChart() {
         fileName,
       );
       toast.success('Excel generado correctamente', {
-        description: 'Incluye resumen por día, detalle, ranking y el gráfico.',
+        description: 'Incluye resumen ejecutivo, detalle, ranking, ventas mensuales, análisis y gráfico.',
       });
     } catch (error) {
       console.error('Excel export error:', error);
