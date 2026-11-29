@@ -1,0 +1,151 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Navigate } from 'react-router-dom';
+import { MapContainer, TileLayer, Polyline, CircleMarker, Popup, useMap } from 'react-leaflet';
+import 'leaflet/dist/leaflet.css';
+import L from 'leaflet';
+import { Truck, Route, Gauge, Clock, AlertTriangle, Download, RefreshCw, MapPin } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/integrations/supabase/client';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { DeliveryGeostatistics } from '@/components/dashboard/DeliveryGeostatistics';
+import { toast } from 'sonner';
+
+type Point = {lat:number;lng:number;time:string|null;speed:number|null};
+type Stop = {start:string|null;end:string|null;seconds:number;lat:number|null;lng:number|null};
+type Vehicle = {plate:string;available?:boolean;error?:string;groups?:number;distance?:string|null;topSpeed?:string|null;moving?:string|null;stopped?:string|null;engine?:string|null;firstMove?:string|null;lastMove?:string|null;stops?:Stop[];tracks?:Point[][];points?:Point[]};
+type Device = {plate:string;state:string;lastReport:string;speed:number|null};
+type Delivery = {id:string;customer_name:string;repartidor_name:string|null;delivered_at:string|null;delivery_latitude:number|null;delivery_longitude:number|null;total:number;is_factory_direct:boolean|null};
+const today=()=>new Date(Date.now()-5*3600000).toISOString().slice(0,10);
+const shift=(d:string,n:number)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
+const time=(d:string|null|undefined)=>d?.slice(11,16)||'—';
+const localTime=(d:string|null)=>d?new Date(d).toLocaleTimeString('es-PE',{timeZone:'America/Lima',hour:'2-digit',minute:'2-digit',hour12:false}):'—';
+const gpsTime=(s:string|null)=>s?Date.parse(s.replace(' ','T')+'-05:00'):NaN;
+const distance=(s:string|null|undefined)=>s?Number.parseFloat(s.replace(',','.')):NaN;
+const money=(n:number)=>n.toLocaleString('es-PE',{style:'currency',currency:'PEN'});
+const color=(plate:string)=>plate==='CNL-773'?'#2563eb':'#059669';
+const coords=(d:Delivery)=>d.delivery_latitude!=null&&d.delivery_longitude!=null&&Number.isFinite(Number(d.delivery_latitude))&&Number.isFinite(Number(d.delivery_longitude))&&Math.abs(Number(d.delivery_latitude))<=90&&Math.abs(Number(d.delivery_longitude))<=180&&!(Number(d.delivery_latitude)===0&&Number(d.delivery_longitude)===0);
+function Fit({positions}:{positions:[number,number][]}) {
+  const map=useMap();
+  useEffect(()=>{if(positions.length){map.invalidateSize();map.fitBounds(L.latLngBounds(positions),{padding:[24,24],maxZoom:16});}},[map,positions]);
+  return null;
+}
+function Metric({label,value,note}:{label:string;value:string|number;note?:string}) {
+  return <div className="rounded-xl border bg-card p-4"><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-bold tabular-nums">{value}</p>{note&&<p className="text-xs text-muted-foreground mt-1">{note}</p>}</div>;
+}
+export default function FleetLogisticsPage(){
+  const {user,session}=useAuth();
+  const allowed=user?.role==='superadmin'||user?.email?.toLowerCase()==='jvelit89@gmail.com';
+  const [from,setFrom]=useState(today),[to,setTo]=useState(today);
+  const [plate,setPlate]=useState('all');
+  const [version,setVersion]=useState(0);
+  const [vehicles,setVehicles]=useState<Vehicle[]>([]);
+  const [devices,setDevices]=useState<Device[]>([]);
+  const [orders,setOrders]=useState<Delivery[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+  const [ordersError,setOrdersError]=useState('');
+  const [loadedRange,setLoadedRange]=useState('');
+  const [statusError,setStatusError]=useState(false);
+  const [exporting,setExporting]=useState(false);
+  const day=from===to;
+  const valid=!!from&&!!to&&from<=to&&to<=today()&&Date.parse(to)-Date.parse(from)<=30*86400000;
+  const range=from+'/'+to;
+  const token=session?.access_token;
+  useEffect(()=>{
+    if(!allowed||!token)return;
+    const ctrl=new AbortController();
+    setStatusError(false);
+    fetch('/api/fleet-history?mode=status',{headers:{Authorization:'Bearer '+token},signal:ctrl.signal,cache:'no-store'})
+      .then(async r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{if(!ctrl.signal.aborted)setDevices(d.devices||[])})
+      .catch(()=>{if(!ctrl.signal.aborted){setStatusError(true);setDevices([]);}});
+    return ()=>ctrl.abort();
+  },[allowed,token,version]);
+  useEffect(()=>{
+    if(!allowed||!token||!valid)return;
+    const ctrl=new AbortController();
+    setLoading(true);setError('');setOrdersError('');setVehicles([]);setOrders([]);setLoadedRange('');
+    const query=new URLSearchParams({from,to,plate:'all'});
+    const gps=fetch('/api/fleet-history?'+query,{headers:{Authorization:'Bearer '+token},signal:ctrl.signal,cache:'no-store'})
+      .then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'Error GPS');return d.vehicles as Vehicle[]});
+    const deliveries=(async()=>{
+      if(!user?.companyId)throw Error('No hay empresa activa. Selecciona INSANMA para consultar sus pedidos.');
+      const start=new Date(from+'T00:00:00-05:00').toISOString(),end=new Date(shift(to,1)+'T00:00:00-05:00').toISOString();
+      const result:Delivery[]=[];let cursor:string|undefined;
+      while(true){
+        let q=supabase.from('orders').select('id, customer_name, repartidor_name, delivered_at, delivery_latitude, delivery_longitude, total, is_factory_direct').eq('company_id',user.companyId).eq('status','delivered').gte('delivered_at',start).lt('delivered_at',end).order('id').limit(500);
+        if(cursor)q=q.gt('id',cursor);
+        const {data,error}=await q.abortSignal(ctrl.signal);
+        if(error)throw error;if(!data?.length)break;
+        result.push(...data);cursor=data[data.length-1].id;
+      }
+      return result.sort((a,b)=>(a.delivered_at||'').localeCompare(b.delivered_at||''));
+    })();
+    Promise.allSettled([gps,deliveries]).then(([g,o])=>{
+      if(ctrl.signal.aborted)return;
+      if(g.status==='fulfilled')setVehicles(g.value);else setError(g.reason?.message||'No se pudo consultar GPS');
+      if(o.status==='fulfilled')setOrders(o.value);else setOrdersError(o.reason?.message||'No se pudieron consultar los pedidos');
+      setLoadedRange(range);setLoading(false);
+    });
+    return ()=>ctrl.abort();
+  },[allowed,token,valid,range,from,to,user?.companyId,version]);
+  const selected=vehicles.filter(v=>plate==='all'||v.plate===plate);
+  const available=selected.filter(v=>v.available&&!v.error);
+  const km=available.reduce((sum,v)=>sum+(Number.isFinite(distance(v.distance))?distance(v.distance):0),0);
+  const incomplete=selected.length===0||selected.some(v=>!v.available||!!v.error||!Number.isFinite(distance(v.distance)));
+  const matches=useMemo(()=>{
+    if(!day)return [];
+    return orders.filter(o=>!o.is_factory_direct).map(o=>{
+      const t=Date.parse(o.delivered_at||'');
+      const candidates=coords(o)?vehicles.filter(v=>v.available&&v.points?.some(p=>Math.abs(gpsTime(p.time)-t)<=300000&&L.latLng(p.lat,p.lng).distanceTo(L.latLng(Number(o.delivery_latitude),Number(o.delivery_longitude)))<=200)).map(v=>v.plate):[];
+      return {order:o,plate:candidates.length===1?candidates[0]:null,ambiguous:candidates.length>1};
+    });
+  },[day,orders,vehicles]);
+  const visibleMatches=matches.filter(m=>plate==='all'||m.plate===plate);
+  const positions=useMemo(()=>vehicles.filter(v=>plate==='all'||v.plate===plate).flatMap(v=>(v.tracks||[]).flatMap(track=>track.map(p=>[p.lat,p.lng] as [number,number]))),[vehicles,plate]);
+  const stops=selected.flatMap(v=>(v.stops||[]).map(s=>({...s,plate:v.plate}))).filter(s=>s.seconds>=20*60).sort((a,b)=>b.seconds-a.seconds);
+  const canShow=valid&&loadedRange===range&&!loading;
+  async function exportReport(){
+    if(!canShow||error||!selected.length)return;
+    setExporting(true);
+    try{
+      const ExcelJS=await import('exceljs');const wb=new ExcelJS.Workbook();
+      const sh=wb.addWorksheet('Flota GPS');sh.addRow(['Desde',from,'Hasta',to]);sh.addRow(['Placa','Estado historial','Distancia GPS','Máxima','Movimiento','Detenido','Motor','Primer movimiento','Último movimiento']);
+      selected.forEach(v=>sh.addRow([v.plate,v.error|| (v.available?'Disponible':'Sin registros'),v.distance,v.topSpeed,v.moving,v.stopped,v.engine,v.firstMove,v.lastMove]));
+      const st=wb.addWorksheet('Paradas');st.addRow(['Placa','Inicio (Lima)','Fin (Lima)','Minutos','Latitud','Longitud']);stops.forEach(s=>st.addRow([s.plate,s.start,s.end,Math.round(s.seconds/60),s.lat,s.lng]));
+      const os=wb.addWorksheet('Pedidos empresa');os.addRow(['Pedido','Cliente','Repartidor','Fecha UTC','Venta','Recojo planta','Coincidencia GPS estimada']);orders.forEach(o=>os.addRow([o.id,o.customer_name,o.repartidor_name,o.delivered_at,Number(o.total),o.is_factory_direct?'Sí':'No',matches.find(m=>m.order.id===o.id)?.plate||'Sin atribuir']));
+      wb.eachSheet(sheet=>{sheet.getRow(1).font={bold:true};sheet.columns.forEach(c=>c.width=23);});
+      const buf=await wb.xlsx.writeBuffer();const u=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=u;a.download='flota-'+from+'-'+to+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+    }catch{toast.error('No se pudo exportar el informe');}finally{setExporting(false);}
+  }
+  if(!allowed)return <Navigate to="/dashboard" replace/>;
+  return <div className="p-4 md:p-6 space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-primary">INSANMA · Inteligencia logística</p><h1 className="text-2xl md:text-3xl font-bold flex items-center gap-2"><Truck className="w-7 h-7"/> Control de flota</h1><p className="text-sm text-muted-foreground">Historial GPS SEGURIPER, recorridos y rendimiento de entregas.</p></div><Button variant="outline" onClick={exportReport} disabled={!canShow||!!error||!selected.length||exporting}><Download className="w-4 h-4 mr-2"/> Excel</Button></div>
+    <Card><CardContent className="p-4 flex flex-wrap gap-3 items-end">
+      <div><label className="text-xs font-medium" htmlFor="fleet-from">Desde</label><Input id="fleet-from" type="date" max={today()} value={from} onChange={e=>setFrom(e.target.value)}/></div>
+      <div><label className="text-xs font-medium" htmlFor="fleet-to">Hasta</label><Input id="fleet-to" type="date" max={today()} value={to} onChange={e=>setTo(e.target.value)}/></div>
+      <div><label htmlFor="fleet-plate" className="text-xs font-medium">Vehículo</label><select id="fleet-plate" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={plate} onChange={e=>setPlate(e.target.value)}><option value="all">Toda la flota</option><option>CNL-773</option><option>AVT-856</option></select></div>
+      <Button variant="outline" onClick={()=>{setFrom(today());setTo(today());}}>Hoy</Button><Button variant="outline" onClick={()=>{setFrom(shift(today(),-1));setTo(shift(today(),-1));}}>Ayer</Button><Button variant="outline" onClick={()=>{setFrom(shift(today(),-6));setTo(today());}}>7 días</Button><Button variant="outline" onClick={()=>{setFrom(today().slice(0,7)+'-01');setTo(today());}}>Este mes</Button><Button variant="outline" onClick={()=>setVersion(v=>v+1)}><RefreshCw className={'w-4 h-4 mr-2 '+(loading?'animate-spin':'')}/>Actualizar</Button>
+      <p className="text-xs text-muted-foreground w-full">Hora de Perú · Hasta 31 días por consulta. Selecciona un solo día para visualizar recorridos y cruzar entregas.</p>
+      {!valid&&<p className="text-sm text-destructive w-full">Intervalo inválido: selecciona hasta 31 días sin fechas futuras.</p>}
+    </CardContent></Card>
+    <div className="grid md:grid-cols-2 gap-3">{['CNL-773','AVT-856'].map(p=>{const d=devices.find(x=>x.plate===p);return <Card key={p}><CardContent className="p-4 flex justify-between gap-2"><div><p className="font-bold">{p}</p><p className="text-xs text-muted-foreground">Último reporte actual: {d?.lastReport||'No disponible'}</p></div><span className={'text-xs font-semibold rounded-full px-3 py-1 h-fit '+(d?.state==='offline'?'bg-red-100 text-red-700':d?'bg-green-100 text-green-700':'bg-muted')}>{d?.state==='offline'?'Sin conexión':d?.state==='online'||d?.state==='ack'?'Reportando':d?.state||'Sin datos'}</span></CardContent></Card>})}</div>
+    {statusError&&<p className="text-sm text-destructive">No se pudo actualizar el estado actual de la flota.</p>}
+    {valid&&loading&&<Card><CardContent className="p-8 text-center">Consultando recorridos GPS y pedidos...</CardContent></Card>}
+    {canShow&&<>
+      {error&&<p className="text-sm text-destructive">{error}</p>}{ordersError&&<p className="text-sm text-destructive">{ordersError}</p>}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Metric label="Kilometraje GPS" value={available.length?km.toFixed(2)+' km':'Sin datos'} note={incomplete?'Cobertura parcial o sin historial':'Distancia registrada por SEGURIPER'}/>
+        <Metric label="Pedidos de la empresa" value={ordersError?'—':orders.length} note="No filtrados por vehículo"/>
+        <Metric label="Ventas de la empresa" value={ordersError?'—':money(orders.reduce((n,o)=>n+Number(o.total||0),0))} note="Todos los pedidos entregados"/>
+        <Metric label="Paradas de 20 min o más" value={available.length?stops.length:'—'} note="Incluye horarios fuera de reparto"/>
+      </div>
+      <div className="grid lg:grid-cols-2 gap-4">{selected.map(v=><Card key={v.plate}><CardHeader><CardTitle className="flex items-center gap-2"><Truck style={{color:color(v.plate)}} className="w-5 h-5"/>{v.plate}</CardTitle></CardHeader><CardContent>{v.error||!v.available?<p className="text-sm text-muted-foreground">{v.error||'Sin registros GPS para el período; no implica que no se haya movido.'}</p>:<div className="grid grid-cols-2 gap-3"><Metric label="Distancia GPS" value={v.distance||'—'}/><Metric label="Velocidad máxima" value={v.topSpeed||'—'}/><Metric label="En movimiento" value={v.moving||'—'}/><Metric label="Detenido" value={v.stopped||'—'}/><Metric label="Horas de motor" value={v.engine||'—'}/><Metric label="Primer / último movimiento" value={day?time(v.firstMove)+' / '+time(v.lastMove):'Ver fechas'} note={!day?[v.firstMove,v.lastMove].filter(Boolean).join(' / '):'No equivale a salida / retorno a planta'}/>{day&&!ordersError&&(()=>{const m=matches.filter(m=>m.plate===v.plate);const sales=m.reduce((n,x)=>n+Number(x.order.total||0),0);return <><Metric label="Pedidos coincidentes" value={m.length} note="Inferencia GPS, no asignación confirmada"/><Metric label="Ventas / km estimadas" value={distance(v.distance)>0&&m.length?money(sales/distance(v.distance)):'—'} note="Solo pedidos coincidentes"/></>})()}</div>}</CardContent></Card>)}</div>
+      {day&&positions.length>0&&<Card><CardHeader><CardTitle className="flex items-center gap-2"><Route className="w-5 h-5"/> Recorrido registrado y entregas</CardTitle><p className="text-xs text-muted-foreground">Azul: CNL-773 · Verde: AVT-856 · Números en los detalles de entregas. Las líneas unen posiciones GPS, no una ruta calculada.</p></CardHeader><CardContent><div className="h-[460px] rounded-xl overflow-hidden"><MapContainer center={positions[0]} zoom={13} style={{height:'100%',width:'100%'}} scrollWheelZoom={false}><TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/><Fit positions={positions}/>{selected.flatMap(v=>(v.tracks||[]).map((track,i)=><Polyline key={v.plate+i} positions={track.map(p=>[p.lat,p.lng] as [number,number])} pathOptions={{color:color(v.plate),weight:4}}/>))}{visibleMatches.filter(m=>coords(m.order)).map((m,i)=><CircleMarker key={m.order.id} center={[Number(m.order.delivery_latitude),Number(m.order.delivery_longitude)]} radius={6} pathOptions={{color:m.plate?color(m.plate):'#64748b',fillOpacity:0.8}}><Popup>{i+1}. {m.order.customer_name}<br/>{localTime(m.order.delivered_at)} · {m.plate||'Sin atribuir'}</Popup></CircleMarker>)}</MapContainer></div></CardContent></Card>}
+      <Card><CardHeader><CardTitle className="flex gap-2 items-center"><AlertTriangle className="w-5 h-5 text-amber-600"/> Paradas prolongadas</CardTitle><p className="text-xs text-muted-foreground">Umbral de revisión: 20 minutos. Una parada no implica una incidencia; incluye descanso y estacionamiento nocturno.</p></CardHeader><CardContent className="overflow-x-auto">{stops.length?<table className="w-full text-sm"><thead className="text-left text-muted-foreground"><tr><th className="p-2">Placa</th><th className="p-2">Inicio</th><th className="p-2">Fin (Lima)</th><th className="p-2">Duración</th><th className="p-2">Ubicación</th></tr></thead><tbody>{stops.map((s,i)=><tr className="border-t" key={s.plate+i}><td className="p-2">{s.plate}</td><td className="p-2 whitespace-nowrap">{s.start||'—'}</td><td className="p-2 whitespace-nowrap">{s.end||'—'}</td><td className="p-2">{Math.round(s.seconds/60)} min</td><td className="p-2">{s.lat!=null&&s.lng!=null?<a target="_blank" rel="noreferrer" className="text-primary hover:underline" href={'https://www.google.com/maps?q='+s.lat+','+s.lng}>Ver mapa</a>:'—'}</td></tr>)}</tbody></table>:<p className="text-sm text-muted-foreground">{available.length?'No se registraron paradas de ese umbral.':'Sin historial GPS disponible.'}</p>}</CardContent></Card>
+      {day&&!ordersError&&<Card><CardHeader><CardTitle>Coincidencias entre GPS y pedidos</CardTitle><p className="text-xs text-muted-foreground">Estimación por proximidad de hasta 200 m y 5 min. Si ambos vehículos coinciden o no hay datos, no se atribuye el pedido. Los recojos en planta se excluyen. No sustituye una asignación explícita de vehículo.</p></CardHeader><CardContent><p className="text-sm mb-3">{matches.filter(m=>m.plate).length} coincidencias · {matches.filter(m=>!m.plate).length} sin atribuir · {orders.filter(o=>o.is_factory_direct).length} recojos en planta</p><div className="max-h-80 overflow-auto"><table className="w-full text-sm"><thead className="sticky top-0 bg-card text-left"><tr><th className="p-2">#</th><th className="p-2">Hora</th><th className="p-2">Cliente</th><th className="p-2">Vehículo estimado</th><th className="p-2">Venta</th></tr></thead><tbody>{visibleMatches.map((m,i)=><tr key={m.order.id} className="border-t"><td className="p-2">{i+1}</td><td className="p-2">{localTime(m.order.delivered_at)}</td><td className="p-2"><a href={'/orders/'+m.order.id} className="text-primary hover:underline">{m.order.customer_name}</a></td><td className="p-2">{m.plate||(m.ambiguous?'Ambiguo':'Sin atribuir')}</td><td className="p-2">{money(Number(m.order.total||0))}</td></tr>)}</tbody></table></div></CardContent></Card>}
+    </>}
+    {valid&&day&&user?.companyId&&<DeliveryGeostatistics key={from} fixedDate={from} showOperationalSummary/>}
+  </div>;
+}
