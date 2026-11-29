@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useRealtimeQuery } from './useSupabaseData';
 import { toast } from 'sonner';
 import { getBusinessDateKey } from '@/lib/limaTime';
+import { isFactoryPickupForDeliveryCommission } from '@/lib/factoryPickup';
 
 type CommissionType = 'vendedor' | 'operario' | 'repartidor';
 
@@ -1054,8 +1055,11 @@ export function useRepartidorCommissions(year: number, month: number) {
         .select(`
           id,
           repartidor_id,
+          repartidor_name,
           customer_name,
           delivered_at,
+          delivery_latitude,
+          delivery_longitude,
           order_items (
             product_id,
             product_name,
@@ -1094,6 +1098,11 @@ export function useRepartidorCommissions(year: number, month: number) {
         const details: CommissionDetail[] = [];
 
         repartidorOrders.forEach(order => {
+          // Delivery commission is never paid for factory pickups:
+          // - explicit "Recojo en Planta"
+          // - GPS delivery within 200 m of Industrias Nacionales Santa María SAC.
+          if (isFactoryPickupForDeliveryCommission(order)) return;
+
           const deliveredAt = new Date(order.delivered_at!);
           const isPeriod1 = deliveredAt >= period1Start && deliveredAt <= period1End;
 
@@ -1187,8 +1196,11 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
         .from('orders')
         .select(`
           id,
+          repartidor_name,
           customer_name,
           delivered_at,
+          delivery_latitude,
+          delivery_longitude,
           order_items (
             product_id,
             product_name,
@@ -1224,6 +1236,10 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
       const details: CommissionDetail[] = [];
 
       (orders || []).forEach(order => {
+        // Same rule as the admin report: factory pickups do not earn
+        // repartidor commission, whether explicitly selected or GPS-detected.
+        if (isFactoryPickupForDeliveryCommission(order)) return;
+
         const deliveredAt = new Date(order.delivered_at!);
         const isPeriod1 = deliveredAt >= period1Start && deliveredAt <= period1End;
 
