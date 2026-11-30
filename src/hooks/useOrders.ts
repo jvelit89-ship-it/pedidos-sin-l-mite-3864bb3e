@@ -57,6 +57,7 @@ export interface OrderItem {
   quantity: number;
   unit_price: number;
   total: number;
+  prepaid_package_id?: string | null;
 }
 
 export interface OrderWithItems extends Order {
@@ -226,6 +227,12 @@ export function useOrders(options: UseOrdersOptions = {}) {
       ...order,
       created_at: order.created_at || new Date().toISOString(),
     };
+
+    if (items.some(item => item.prepaid_package_id)) {
+      const { data, error } = await (supabase as any).rpc('create_order_with_prepaid', { p_order: orderToInsert, p_items: items });
+      if (error || !data) { toast.error(error?.message || 'No se pudo registrar el retiro prepago'); return null; }
+      return data as Order;
+    }
 
     // Insert order
     const { data: orderData, error: orderError } = await supabase
