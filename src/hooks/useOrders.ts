@@ -230,8 +230,9 @@ export function useOrders(options: UseOrdersOptions = {}) {
 
     if (items.some(item => item.prepaid_package_id)) {
       const { data, error } = await (supabase as any).rpc('create_order_with_prepaid', { p_order: orderToInsert, p_items: items });
-      if (error || !data) { toast.error(error?.message || 'No se pudo registrar el retiro prepago'); return null; }
-      return data as Order;
+      const created = Array.isArray(data) ? data[0] : data;
+      if (error || !created?.id) { toast.error(error?.message || 'No se pudo registrar el retiro prepago'); return null; }
+      return created as Order;
     }
 
     // Insert order
