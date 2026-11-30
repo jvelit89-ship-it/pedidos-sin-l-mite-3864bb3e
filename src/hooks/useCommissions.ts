@@ -205,6 +205,7 @@ export function useVendorCommissions(year: number, month: number) {
           product_name,
           quantity,
           unit_price,
+          prepaid_package_id,
           total
         )
       `;
@@ -259,6 +260,7 @@ export function useVendorCommissions(year: number, month: number) {
       const { data: prepaidUsages } = await (supabase as any)
         .from('prepaid_package_usages')
         .select('order_id, quantity_used, customer_prepaid_packages!inner(product_id)')
+        .eq('legacy_reconciled', true)
         .eq('company_id', companyId)
         .gte('created_at', period1Start.toISOString())
         .lte('created_at', period2End.toISOString());
@@ -291,7 +293,8 @@ export function useVendorCommissions(year: number, month: number) {
           const isPeriod1 = orderDate >= period1Start && orderDate <= period1End;
 
           (order.order_items || []).forEach((item: any) => {
-            const commissionKey = buildCommissionKey('order', order.id, item.product_id);
+            if (item.prepaid_package_id) return; // Commission was earned at package sale.
+          const commissionKey = buildCommissionKey('order', order.id, item.product_id);
             if (isCommissionExcluded(commissionExclusions, vendedor.id, commissionKey)) return;
 
             const commissionPerUnit = productCommissions.get(item.product_id) || 0;
@@ -449,6 +452,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
           product_name,
           quantity,
           unit_price,
+          prepaid_package_id,
           total
         )
       `;
@@ -502,6 +506,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
       const { data: prepaidUsages } = await (supabase as any)
         .from('prepaid_package_usages')
         .select('order_id, quantity_used, customer_prepaid_packages!inner(product_id)')
+        .eq('legacy_reconciled', true)
         .eq('company_id', companyId)
         .gte('created_at', period1Start.toISOString())
         .lte('created_at', period2End.toISOString());
@@ -529,6 +534,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
         const isPeriod1 = orderDate >= period1Start && orderDate <= period1End;
 
         (order.order_items || []).forEach((item: any) => {
+          if (item.prepaid_package_id) return; // Commission was earned at package sale.
           const commissionKey = buildCommissionKey('order', order.id, item.product_id);
           if (isCommissionExcluded(commissionExclusions, vendedorId, commissionKey)) return;
 
@@ -674,6 +680,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
             product_name,
             quantity,
             unit_price,
+            prepaid_package_id,
             total
           )
         `)
@@ -706,6 +713,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
         const { data: prepaidUsages } = await (supabase as any)
           .from('prepaid_package_usages')
           .select('order_id, quantity_used, customer_prepaid_packages!inner(product_id)')
+        .eq('legacy_reconciled', true)
           .in('order_id', dailyOrderIds);
 
         (prepaidUsages || []).forEach((usage: any) => {
@@ -732,6 +740,9 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
         const daily = dailyMap.get(dateKey)!;
 
         (order.order_items || []).forEach((item: any) => {
+          if (item.prepaid_package_id) return;
+          const commissionKey = buildCommissionKey('order', order.id, item.product_id);
+          if (isCommissionExcluded(commissionExclusions, vendedorId, commissionKey)) return;
           const commissionPerUnit = productCommissions.get(item.product_id) || 0;
           const basePrice = productPrices.get(item.product_id) || 0;
           const prepaidQty = dailyPrepaidCoverage.get(`${order.id}::${item.product_id}`) || 0;
@@ -750,6 +761,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
           
           const totalCommission = commissionedQuantity * commissionPerUnit;
 
+          if (commissionedQuantity <= 0 || totalCommission <= 0) return;
           daily.units += commissionedQuantity;
           daily.commission += totalCommission;
           daily.details.push({
@@ -766,7 +778,23 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
         });
       });
 
-      return Array.from(dailyMap.values()).sort((a, b) => b.date.localeCompare(a.date));
+      const { data: packages, error: packageError } = await (supabase as any)
+        .from('customer_prepaid_packages').select('id,product_id,total_units,unit_price,created_at,customers(name),products(name)')
+        .eq('company_id', companyId).eq('vendedor_id', vendedorId)
+        .gte('created_at', startDate.toISOString()).lte('created_at', endDate.toISOString());
+      if (packageError) throw packageError;
+      for (const pkg of packages || []) {
+        const commissionKey = buildCommissionKey('prepaid', pkg.id, pkg.product_id);
+        if (isCommissionExcluded(commissionExclusions, vendedorId, commissionKey)) continue;
+        const qty = Number(pkg.total_units || 0), rate = productCommissions.get(pkg.product_id) || 0;
+        if (qty <= 0 || rate <= 0) continue;
+        const date = getBusinessDateKey(pkg.created_at);
+        if (!dailyMap.has(date)) dailyMap.set(date,{date,units:0,commission:0,details:[]});
+        const day = dailyMap.get(date)!;
+        day.units += qty; day.commission += qty * rate;
+        day.details.push({order_id:pkg.id,commission_key:commissionKey,order_date:pkg.created_at,customer_name:(pkg.customers?.name||'Cliente')+' (Prepago)',product_name:pkg.products?.name||'Producto',quantity:qty,commissionable_quantity:qty,commission_per_unit:rate,total_commission:qty*rate,unit_price:Number(pkg.unit_price||0),sale_total:qty*Number(pkg.unit_price||0)});
+      }
+      return Array.from(dailyMap.values()).filter(d=>d.details.length>0).sort((a, b) => b.date.localeCompare(a.date));
     } finally {
       setLoading(false);
     }
@@ -1065,6 +1093,7 @@ export function useRepartidorCommissions(year: number, month: number) {
             product_name,
             quantity,
             unit_price,
+            prepaid_package_id,
             total
           )
         `)
@@ -1112,7 +1141,7 @@ export function useRepartidorCommissions(year: number, month: number) {
 
             const commissionPerUnit = productCommissions.get(item.product_id) || 0;
             const basePrice = productPrices.get(item.product_id) || 0;
-            const commissionedQuantity = calculateCommissionableQuantity(
+            const commissionedQuantity = item.prepaid_package_id ? Number(item.quantity) : calculateCommissionableQuantity(
               item.quantity,
               item.total || 0,
               item.unit_price || 0,
@@ -1206,6 +1235,7 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
             product_name,
             quantity,
             unit_price,
+            prepaid_package_id,
             total
           )
         `)
@@ -1249,7 +1279,7 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
 
           const commissionPerUnit = productCommissions.get(item.product_id) || 0;
           const basePrice = productPrices.get(item.product_id) || 0;
-          const commissionedQuantity = calculateCommissionableQuantity(
+          const commissionedQuantity = item.prepaid_package_id ? Number(item.quantity) : calculateCommissionableQuantity(
             item.quantity,
             item.total || 0,
             item.unit_price || 0,
