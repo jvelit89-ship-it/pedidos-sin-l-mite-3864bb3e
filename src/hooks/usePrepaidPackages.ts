@@ -9,6 +9,7 @@ export interface PrepaidPackage {
   company_id: string;
   total_units: number;
   remaining_units: number;
+  available_units?: number;
   unit_price: number;
   amount_paid: number;
   is_active: boolean;
@@ -97,67 +98,12 @@ export function usePrepaidPackages(customerId?: string) {
   }, [fetchPackages]);
 
   const getPrepaidBalance = useCallback(async (custId: string, productId: string): Promise<PrepaidPackage | null> => {
-    const { data, error: err } = await (supabase as any)
-      .from('customer_prepaid_packages')
-      .select('*')
-      .eq('customer_id', custId)
-      .eq('product_id', productId)
-      .eq('is_active', true)
-      .gt('remaining_units', 0)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-
-    if (err || !data) return null;
-
-    const pkg = data as PrepaidPackage;
-    // Check expiry
-    if (pkg.expires_at && new Date(pkg.expires_at) < new Date()) return null;
-
-    return pkg;
+    const { data, error: err } = await (supabase as any).rpc('get_prepaid_available', { p_customer: custId, p_product: productId });
+    if (err) throw new Error(err.message || 'No se pudo verificar el prepago');
+    const rows = (data || []) as PrepaidPackage[];
+    return rows.find(p => (p.available_units ?? 0) > 0) || rows[0] || null;
   }, []);
 
-  const usePackageForOrder = useCallback(async (
-    packageId: string,
-    orderId: string,
-    companyId: string,
-    quantityUsed: number
-  ) => {
-    const { data: pkg, error: fetchErr } = await (supabase as any)
-      .from('customer_prepaid_packages')
-      .select('remaining_units')
-      .eq('id', packageId)
-      .single();
-
-    if (fetchErr || !pkg) return false;
-
-    const currentRemaining = pkg.remaining_units;
-    const newRemaining = Math.max(0, currentRemaining - quantityUsed);
-
-    const { error: updateErr } = await (supabase as any)
-      .from('customer_prepaid_packages')
-      .update({
-        remaining_units: newRemaining,
-        is_active: newRemaining > 0,
-      })
-      .eq('id', packageId);
-
-    if (updateErr) {
-      console.error('Error deducting prepaid balance:', updateErr);
-      return false;
-    }
-
-    await (supabase as any)
-      .from('prepaid_package_usages')
-      .insert({
-        package_id: packageId,
-        order_id: orderId,
-        company_id: companyId,
-        quantity_used: quantityUsed,
-      });
-
-    return true;
-  }, []);
 
   return {
     packages,
@@ -167,6 +113,5 @@ export function usePrepaidPackages(customerId?: string) {
     createPackage,
     deactivatePackage,
     getPrepaidBalance,
-    usePackageForOrder,
   };
 }
