@@ -24,6 +24,7 @@ interface OrderItem {
   quantity: number;
   unit_price: number;
   total: number;
+  prepaid_package_id?: string | null;
 }
 
 interface OrderEditDialogProps {
@@ -170,6 +171,7 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (order.items.some(i => i.prepaid_package_id)) { toast.error('Los retiros prepagados no se editan. Anula el pedido y registra uno nuevo.'); return; }
     
     if (!selectedRepartidorId) {
       toast.error('Repartidor requerido', {
