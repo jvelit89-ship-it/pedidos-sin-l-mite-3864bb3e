@@ -54,7 +54,7 @@ export default function NewOrderPage() {
   const { generateSalesNote, isGenerating, salesNoteHtml, noteNumber, isDialogOpen, closeDialog } = useSalesNote();
   const { rules: volumePricingRules, getApplicablePrice } = useVolumePricing();
   const { prices: customerPrices, getCustomerPrice } = useCustomerPricing();
-  const { getPrepaidBalance, usePackageForOrder } = usePrepaidPackages();
+  const { getPrepaidBalance } = usePrepaidPackages();
   
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isQueryingDocument, setIsQueryingDocument] = useState(false);
@@ -276,7 +276,7 @@ export default function NewOrderPage() {
       const discount = product.price - prepaidPrice;
       return {
         unitPrice: prepaidPrice,
-        total: prepaidPrice * quantity,
+        total: 0,
         appliedRule: null,
         discount,
         hasDiscount: discount > 0,
@@ -426,6 +426,19 @@ export default function NewOrderPage() {
     setIsSubmitting(true);
     try {
       const customer = customers.find(c => c.id === selectedCustomerId)!;
+      // Recheck balances before submission; fail closed if the API is unavailable.
+      for (const item of orderItems) {
+        const fresh = await getPrepaidBalance(customer.id, item.productId);
+        const prior = prepaidBalances[item.productId];
+        if ((fresh?.id || null) !== (prior?.id || null) || (fresh?.unit_price ?? null) !== (prior?.unit_price ?? null)) {
+          setPrepaidBalances(prev => ({ ...prev, [item.productId]: fresh }));
+          toast.error('El saldo prepago cambió. Revisa el importe y vuelve a confirmar.'); return;
+        }
+        if (fresh && item.quantity > (fresh.available_units ?? 0)) {
+          setPrepaidBalances(prev => ({ ...prev, [item.productId]: fresh }));
+          toast.error('Saldo prepago insuficiente. Registra por separado las unidades adicionales.'); return;
+        }
+      }
       
       // Handle special "Venta de Planta" and "Recojo en Planta" options
       const isVentaPlanta = selectedVendedorId === 'venta-planta';
@@ -437,13 +450,15 @@ export default function NewOrderPage() {
       // Build order items with product details and volume pricing
       const items = orderItems.map(item => {
         const product = products.find(p => p.id === item.productId)!;
-        const { unitPrice, total } = getItemPricing(item.productId, item.quantity);
+        const pricing = getItemPricing(item.productId, item.quantity);
+        const { unitPrice, total } = pricing;
         return {
           product_id: item.productId,
           product_name: product.name,
           quantity: item.quantity,
           unit_price: unitPrice,
           total: total,
+          prepaid_package_id: pricing.hasPrepaidPrice ? pricing.prepaidPackage?.id : null,
         };
       });
 
@@ -482,7 +497,8 @@ export default function NewOrderPage() {
           ? `${receiptType.toUpperCase()} - ${documentType.toUpperCase()}: ${documentNumber}${notes ? ` | ${notes}` : ''}`
           : notes || null,
         ...(customCreatedAt && { created_at: customCreatedAt }),
-      }, items);
+        is_factory_direct: isRecojoPlanta,
+      } as any, items);
 
       if (orderData) {
         // Update customer with document ID if they don't have one or if it changed
@@ -493,21 +509,8 @@ export default function NewOrderPage() {
             .eq('id', selectedCustomerId);
         }
 
-        // Deduct prepaid balances for items that used a prepaid package
-        for (const item of orderItems) {
-          const pricing = getItemPricing(item.productId, item.quantity);
-          if (pricing.hasPrepaidPrice && pricing.prepaidPackage) {
-            await usePackageForOrder(
-              pricing.prepaidPackage.id,
-              orderData.id,
-              customer.company_id,
-              item.quantity
-            );
-          }
-        }
-
         // Create invoice request if boleta/factura was selected
-        if (requiresDocument && documentNumber) {
+        if (requiresDocument && documentNumber && calculateTotal() > 0) {
           await supabase.from('invoice_requests').insert({
             order_id: orderData.id,
             company_id: customer.company_id,
@@ -524,7 +527,7 @@ export default function NewOrderPage() {
         const customerDisplayName = documentData?.razon_social || documentData?.nombre || customer.name;
         const customerDocAddress = documentData?.direccion || deliveryAddress;
 
-        await generateSalesNote({
+        if (calculateTotal() > 0) await generateSalesNote({
           order_id: orderData.id,
           customer_name: customerDisplayName,
           customer_ruc: requiresDocument ? documentNumber : undefined,
@@ -750,7 +753,7 @@ export default function NewOrderPage() {
                               <>
                                 <CreditCard className="w-3 h-3 text-purple-600" />
                                 <span className="text-xs text-purple-600 font-medium">
-                                  Saldo prepagado ({pricing.prepaidPackage?.remaining_units} uds restantes)
+                                  Saldo prepago ({pricing.prepaidPackage?.available_units ?? 0} uds disponibles)
                                 </span>
                               </>
                             ) : pricing.hasCustomerPrice ? (
@@ -775,7 +778,7 @@ export default function NewOrderPage() {
                           <div className="flex items-center gap-1">
                             <CreditCard className="w-3 h-3 text-purple-600" />
                             <span className="text-xs text-purple-600">
-                              Saldo prepagado: {prepaidBalances[item.productId]?.remaining_units} uds
+                              Saldo prepago disponible: {prepaidBalances[item.productId]?.available_units ?? 0} uds
                             </span>
                           </div>
                         )}
@@ -791,7 +794,7 @@ export default function NewOrderPage() {
                     <div className="flex items-center gap-2 p-2 bg-purple-50 dark:bg-purple-950/30 rounded-lg border border-purple-200 dark:border-purple-800">
                       <CreditCard className="w-4 h-4 text-purple-600" />
                       <span className="text-sm text-purple-700 dark:text-purple-400 font-medium">
-                        Precio de paquete prepagado aplicado
+                        Retiro prepago: no genera un nuevo cobro
                       </span>
                     </div>
                   )}
@@ -812,7 +815,7 @@ export default function NewOrderPage() {
                     </div>
                   )}
                   <div className="flex justify-between items-center">
-                    <span className="text-lg font-semibold">Total</span>
+                    <span className="text-lg font-semibold">Total por cobrar</span>
                     <span className="text-2xl font-bold text-primary">{formatCurrency(calculateTotal())}</span>
                   </div>
                 </div>
