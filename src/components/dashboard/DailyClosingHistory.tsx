@@ -39,6 +39,8 @@ interface DayStats {
   distributorOrders: number;
   distributorAmount: number;
   distributorPrepayments: number;
+  packagePayments: number;
+  withdrawalUnits: number;
   topProducts: { name: string; quantity: number }[];
   topVendedor?: { name: string; orders: number };
   topRepartidor?: { name: string; deliveries: number };
@@ -67,6 +69,8 @@ export function DailyClosingHistory() {
   const [selectedDay, setSelectedDay] = useState<DayStats | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [distributorCredits, setDistributorCredits] = useState<DistributorCredit[]>([]);
+  const [cashRows, setCashRows] = useState<Record<string,{regular_revenue:number;package_payments:number;withdrawal_units:number}>|null>(null);
+  const [cashError,setCashError]=useState(false);
   const [isRecalculating, setIsRecalculating] = useState(false);
 
   const fetchFirstHistoryMonth = useCallback(async () => {
@@ -131,6 +135,15 @@ export function DailyClosingHistory() {
     }
   }, [getSelectedMonthRange, user?.companyId]);
 
+  const fetchCashClosing=useCallback(async()=>{
+    if(!user?.companyId)return;
+    const {start,end}=getSelectedMonthRange();
+    const {data,error}=await (supabase as any).rpc('get_prepaid_closing',{p_company:user.companyId,p_start:start,p_end:end,p_vendor:user.role==='vendedor'?user.vendedorId:null,p_driver:user.role==='repartidor'?user.repartidorId:null});
+    if(error||!data?.length){setCashRows(null);setCashError(true);return;}
+    setCashRows(Object.fromEntries(data.map((r:any)=>[r.day_key,r])));setCashError(false);
+  },[getSelectedMonthRange,user?.companyId,user?.role,user?.vendedorId,user?.repartidorId]);
+  useEffect(()=>{setCashRows(null);void fetchCashClosing();},[fetchCashClosing]);
+
   // Fetch distributor credits (prepayments) for the selected month/company.
   const fetchDistributorCredits = useCallback(async () => {
     const { start, end } = getSelectedMonthRange();
@@ -166,7 +179,8 @@ export function DailyClosingHistory() {
     try {
       await Promise.all([
         fetchMonthOrders(),
-        fetchDistributorCredits()
+        fetchDistributorCredits(),
+        fetchCashClosing()
       ]);
       toast.success('Historial recalculado');
     } catch (error) {
@@ -210,9 +224,7 @@ export function DailyClosingHistory() {
         .reduce((sum, c) => sum + Number(c.amount_paid), 0);
       
       // Revenue excludes distributors (they use prepaid credits)
-      const totalRevenue = deliveredOrders
-        .filter(o => o.customers?.customer_type !== 'distribuidor')
-        .reduce((sum, o) => sum + o.total, 0);
+      const totalRevenue = Number(cashRows?.[dayStr]?.regular_revenue || 0);
 
       // Top products
       const productCounts = new Map<string, number>();
@@ -261,12 +273,16 @@ export function DailyClosingHistory() {
         distributorOrders,
         distributorAmount,
         distributorPrepayments: dayPrepayments,
+        packagePayments: Number(cashRows?.[dayStr]?.package_payments || 0),
+        withdrawalUnits: Number(cashRows?.[dayStr]?.withdrawal_units || 0),
         topProducts,
         topVendedor,
         topRepartidor,
       };
     });
-  }, [monthOrders, selectedMonth, distributorCredits]);
+  }, [monthOrders, selectedMonth, distributorCredits, cashRows]);
+
+  useEffect(()=>{setSelectedDay(prev=>prev ? monthStats.find(d=>format(d.date,'yyyy-MM-dd')===format(prev.date,'yyyy-MM-dd')) || null : null);},[monthStats]);
 
   // Summary for the month
   const monthSummary = useMemo(() => {
@@ -319,6 +335,8 @@ export function DailyClosingHistory() {
       totalDistributorOrders,
       totalDistributorAmount,
       totalDistributorPrepayments,
+      packagePayments: monthStats.reduce((sum,d)=>sum+d.packagePayments,0),
+      withdrawalUnits: monthStats.reduce((sum,d)=>sum+d.withdrawalUnits,0),
       deliveryRate: totalOrders > 0 ? Math.round((totalDelivered / totalOrders) * 100) : 0,
       bestProduct: bestProduct ? { name: bestProduct[0], quantity: bestProduct[1] } : null,
       bestVendedor: bestVendedor ? { name: bestVendedor[0], orders: bestVendedor[1] } : null,
@@ -423,7 +441,7 @@ export function DailyClosingHistory() {
               <p className="text-xs text-muted-foreground">Entregados</p>
             </div>
             <div className="text-center p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-              <p className="text-2xl font-bold text-blue-600">{formatCurrency(monthSummary.totalRevenue + monthSummary.totalDistributorPrepayments)}</p>
+              <p className="text-2xl font-bold text-blue-600">{cashRows ? formatCurrency(monthSummary.totalRevenue + monthSummary.totalDistributorPrepayments + monthSummary.packagePayments) : '—'}</p>
               <p className="text-xs text-muted-foreground">Ingresos Totales</p>
             </div>
             <div className="text-center p-3 bg-primary/10 rounded-lg">
@@ -432,13 +450,15 @@ export function DailyClosingHistory() {
             </div>
           </div>
 
+          {!cashRows && <p className="text-sm text-muted-foreground mb-2">{cashError?'No se pudo verificar el cierre completo. Recalcula.':'Consultando ingresos completos...'}</p>}
           {/* Revenue breakdown */}
-          {(monthSummary.totalDistributorPrepayments > 0 || monthSummary.totalDistributorOrders > 0) && (
+          {(cashRows || monthSummary.totalDistributorPrepayments > 0 || monthSummary.totalDistributorOrders > 0) && (
             <div className="space-y-2 mb-4">
               <div className="flex items-center justify-between text-sm p-2 bg-muted/30 rounded">
                 <span className="text-muted-foreground">Ventas regulares</span>
-                <span>{formatCurrency(monthSummary.totalRevenue)}</span>
+                <span>{cashRows ? formatCurrency(monthSummary.totalRevenue) : '—'}</span>
               </div>
+              {cashRows && <><div className="flex items-center justify-between text-sm p-2 bg-muted/30 rounded"><span>Paquetes prepagados cobrados</span><span>{formatCurrency(monthSummary.packagePayments)}</span></div><p className="text-xs text-muted-foreground">{monthSummary.withdrawalUnits} unidades retiradas de paquetes · sin nuevo ingreso</p></>}
               {monthSummary.totalDistributorPrepayments > 0 && (
                 <div className="flex items-center justify-between text-sm p-2 bg-purple-50 dark:bg-purple-900/20 rounded">
                   <span className="flex items-center gap-1 text-purple-700 dark:text-purple-300">
@@ -586,17 +606,18 @@ export function DailyClosingHistory() {
                         <span className="text-sm font-medium">Ingresos del día</span>
                       </div>
                       <span className="text-2xl font-bold text-green-600">
-                        {formatCurrency(selectedDay.totalRevenue + selectedDay.distributorPrepayments)}
+                        {cashRows ? formatCurrency(selectedDay.totalRevenue + selectedDay.distributorPrepayments + selectedDay.packagePayments) : '—'}
                       </span>
                     </div>
                     
                     {/* Breakdown */}
-                    {(selectedDay.distributorPrepayments > 0 || selectedDay.distributorOrders > 0) && (
+                    {(cashRows || selectedDay.distributorPrepayments > 0 || selectedDay.distributorOrders > 0) && (
                       <div className="text-sm space-y-1 pt-2 border-t">
                         <div className="flex items-center justify-between text-muted-foreground">
                           <span>Ventas regulares</span>
-                          <span>{formatCurrency(selectedDay.totalRevenue)}</span>
+                          <span>{cashRows ? formatCurrency(selectedDay.totalRevenue) : '—'}</span>
                         </div>
+                        {cashRows && <><div className="flex items-center justify-between text-purple-600"><span>Paquetes prepagados cobrados</span><span>{formatCurrency(selectedDay.packagePayments)}</span></div><p className="text-xs text-muted-foreground">{selectedDay.withdrawalUnits} unidades retiradas · sin nuevo ingreso</p></>}
                         {selectedDay.distributorPrepayments > 0 && (
                           <div className="flex items-center justify-between text-purple-600">
                             <span className="flex items-center gap-1">
