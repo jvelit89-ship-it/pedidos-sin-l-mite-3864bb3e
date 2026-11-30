@@ -219,8 +219,10 @@ export default function NewOrderPage() {
 
     // Fetch prepaid balance if we have a customer selected
     if (selectedCustomerId && !prepaidBalances[productId]) {
-      const balance = await getPrepaidBalance(selectedCustomerId, productId);
-      setPrepaidBalances(prev => ({ ...prev, [productId]: balance }));
+      try {
+        const balance = await getPrepaidBalance(selectedCustomerId, productId);
+        setPrepaidBalances(prev => ({ ...prev, [productId]: balance }));
+      } catch { toast.error('No se pudo consultar el saldo prepago. Se volverá a verificar al registrar.'); }
     }
   };
 
@@ -463,6 +465,7 @@ export default function NewOrderPage() {
       });
 
       // Check if any item has insufficient stock -> this becomes a backorder automatically
+      const hasPrepaid = items.some(item => item.prepaid_package_id);
       const hasInsufficientStock = orderItems.some(item => {
         const product = products.find(p => p.id === item.productId);
         return product && item.quantity > product.stock;
@@ -532,7 +535,7 @@ export default function NewOrderPage() {
           customer_name: customerDisplayName,
           customer_ruc: requiresDocument ? documentNumber : undefined,
           customer_address: customerDocAddress,
-          order_items: items.map(item => ({
+          order_items: items.filter(item => !item.prepaid_package_id).map(item => ({
             product_name: item.product_name,
             quantity: item.quantity,
             unit_price: item.unit_price,
@@ -547,11 +550,12 @@ export default function NewOrderPage() {
           receipt_type: receiptType,
         } as any);
 
-        toast.success(isBackorder ? 'Pre-pedido creado' : 'Pedido creado', {
+        toast.success(isBackorder ? 'Pre-pedido creado' : hasPrepaid ? 'Retiro prepago registrado' : 'Pedido creado', {
           description: isBackorder 
             ? 'El pedido quedará en lista de espera hasta que haya stock disponible'
-            : 'El pedido ha sido registrado correctamente',
+            : hasPrepaid ? 'El saldo se reserva y se descontará al confirmar la entrega.' : 'El pedido ha sido registrado correctamente',
         });
+        if (hasPrepaid && calculateTotal() === 0) navigate('/orders');
       }
     } catch (error) {
       console.error('Error creating order:', error);
