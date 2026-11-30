@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,7 +26,40 @@ interface PrepaidPackagesManagerProps {
 export function PrepaidPackagesManager({ customerId, companyId, customerName }: PrepaidPackagesManagerProps) {
   const { formatCurrency } = useSettings();
   const { isAdmin } = useAuth();
-  const { packages, loading, createPackage, deactivatePackage } = usePrepaidPackages(customerId);
+  const { packages, loading, createPackage, deactivatePackage, refetch } = usePrepaidPackages(customerId);
+  const [withdrawals,setWithdrawals]=useState<any[]>([]);
+  const [historyError,setHistoryError]=useState(false);
+  const [historyLoading,setHistoryLoading]=useState(true);
+  useEffect(()=>{
+    const timer=window.setInterval(()=>void refetch(),30000);
+    return ()=>window.clearInterval(timer);
+  },[refetch]);
+  const packageIds=packages.map(p=>p.id).sort().join(',');
+  useEffect(()=>{
+    let cancelled=false;
+    const fetchHistory=async()=>{
+      if(!packageIds){setWithdrawals([]);setHistoryLoading(false);return;}
+      try{
+        const result:any[]=[];
+        let cursor:string|undefined;
+        while(true){
+          let q=(supabase as any).from('prepaid_package_usages')
+            .select('id,package_id,order_id,quantity_used,created_at,prepaid_value,legacy_reconciled,orders!inner(tracking_code,delivered_at,repartidor_name,status)')
+            .eq('company_id',companyId).in('package_id',packageIds.split(',')).eq('orders.status','delivered').order('id').limit(500);
+          if(cursor)q=q.gt('id',cursor);
+          const {data,error}=await q;
+          if(error)throw error;
+          if(!data?.length)break;
+          result.push(...data);cursor=data[data.length-1].id;
+        }
+        if(!cancelled){setWithdrawals(result.sort((a,b)=>b.created_at.localeCompare(a.created_at)));setHistoryError(false);}
+      }catch{if(!cancelled){setHistoryError(true);setWithdrawals([]);}}
+      finally{if(!cancelled)setHistoryLoading(false);}
+    };
+    setHistoryLoading(true);setWithdrawals([]);void fetchHistory();
+    const timer=window.setInterval(()=>void fetchHistory(),30000);
+    return()=>{cancelled=true;window.clearInterval(timer);};
+  },[packageIds,companyId]);
   const { products } = useProducts();
   const { vendedores } = useVendedores();
   const activeVendedores = (vendedores || []).filter((v: any) => v.active !== false);
@@ -324,6 +358,17 @@ export function PrepaidPackagesManager({ customerId, companyId, customerName }: 
           )}
         </div>
       )}
+      {packages.length>0 && <Card>
+        <CardHeader className="pb-2"><CardTitle className="text-sm">Historial de retiros</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">Cada retiro confirmado descuenta el saldo y el inventario. No representa un nuevo cobro.</p>
+          {historyLoading ? <p className="text-xs">Cargando movimientos...</p> : historyError ? <p className="text-xs text-destructive">No se pudo consultar el historial. Se reintentará automáticamente.</p> : withdrawals.length===0 ? <p className="text-xs text-muted-foreground">No hay retiros vinculados a pedidos.</p> : <div className="max-h-64 overflow-auto space-y-2">{withdrawals.map(w=>{
+            const p=packages.find(x=>x.id===w.package_id);
+            return <div key={w.id} className="rounded-lg border p-2 text-sm"><div className="flex justify-between gap-2"><strong>{p?.products?.name||'Producto'}</strong><Badge variant="secondary">−{w.quantity_used} uds.</Badge></div><p className="text-xs text-muted-foreground">{new Date(w.orders?.delivered_at||w.created_at).toLocaleString('es-PE',{timeZone:'America/Lima'})} · {w.orders?.repartidor_name||'Sin repartidor'}</p><div className="flex justify-between gap-2 text-xs"><a href={'/orders/'+w.order_id} className="text-primary hover:underline">Pedido {w.orders?.tracking_code||w.order_id.slice(0,8)}</a><span>Sin nuevo ingreso</span></div>{w.legacy_reconciled&&<p className="text-xs text-muted-foreground">Movimiento histórico conciliado</p>}</div>;
+          })}</div>}
+          {!historyLoading&&!historyError&&packages.some(p=>p.total_units-p.remaining_units>withdrawals.filter(w=>w.package_id===p.id).reduce((n,w)=>n+Number(w.quantity_used),0))&&<p className="text-xs text-amber-700 dark:text-amber-400">Hay unidades descontadas históricamente sin pedido vinculado. El saldo se conserva; requieren conciliación antes de atribuirlas a una entrega.</p>}
+        </CardContent>
+      </Card>}
     </div>
   );
 }
