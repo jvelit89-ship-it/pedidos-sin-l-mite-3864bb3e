@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { OrderWithItems } from '@/hooks/useOrders';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSettings } from '@/contexts/SettingsContext';
-import { getBusinessDateKey, getTodayBusinessDateKey, getBusinessDayCutoff } from '@/lib/limaTime';
+import { getBusinessDateKey, getTodayBusinessDateKey, getBusinessDayCutoff, getBusinessDayUtcRange } from '@/lib/limaTime';
 import { DailyClosingHistory } from './DailyClosingHistory';
 import { supabase } from '@/integrations/supabase/client';
 import { 
@@ -43,6 +43,8 @@ interface DailyStats {
   cancelledOrders: number;
   totalRevenue: number;
   distributorPrepayments: number;
+  packagePayments: number;
+  prepaidWithdrawalUnits: number;
   avgDeliveryTime: number;
   deliveryRate: number;
   topProducts: { name: string; quantity: number }[];
@@ -61,11 +63,22 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [showAutoReminder, setShowAutoReminder] = useState(false);
   const [distributorPrepayments, setDistributorPrepayments] = useState(0);
+  const [cashClosing, setCashClosing] = useState<{regular_revenue:number;package_payments:number;withdrawal_units:number}|null>(null);
+  const [cashError, setCashError] = useState(false);
   const [isRecalculating, setIsRecalculating] = useState(false);
 
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
   const isVendedor = user?.role === 'vendedor';
   const isRepartidor = user?.role === 'repartidor';
+
+  const fetchCashClosing = async () => {
+    if (!user?.companyId) return;
+    const {start,end}=getBusinessDayUtcRange(getTodayBusinessDateKey());
+    const {data,error}=await (supabase as any).rpc('get_prepaid_closing',{p_company:user.companyId,p_start:start,p_end:end,p_vendor:isVendedor?user.vendedorId:null,p_driver:isRepartidor?user.repartidorId:null});
+    if(error || !data?.[0]) {setCashClosing(null);setCashError(true);return;}
+    setCashClosing(data[0]);setCashError(false);
+  };
+  useEffect(()=>{if(!user?.companyId)return;setCashClosing(null);void fetchCashClosing();const id=window.setInterval(()=>void fetchCashClosing(),30000);return ()=>window.clearInterval(id);},[user?.companyId,user?.vendedorId,user?.repartidorId,isOpen]);
 
   // Fetch distributor prepayments
   const fetchDistributorPrepayments = async () => {
@@ -104,7 +117,8 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
     try {
       await Promise.all([
         refetchOrders(),
-        fetchDistributorPrepayments()
+        fetchDistributorPrepayments(),
+        fetchCashClosing()
       ]);
       toast.success('Cierre del día recalculado');
     } catch (error) {
@@ -163,9 +177,7 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
 
     // Calculate total revenue (excluding distributor prepaid pickups - they pay upfront)
     // Distributors use prepaid credits, so their delivery orders shouldn't count as daily revenue
-    const totalRevenue = deliveredOrders
-      .filter(o => o.customers?.customer_type !== 'distribuidor')
-      .reduce((sum, o) => sum + o.total, 0);
+    const totalRevenue = Number(cashClosing?.regular_revenue || 0);
 
     // Calculate average delivery time
     const deliveryTimes = deliveredOrders
@@ -246,13 +258,15 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
       cancelledOrders: cancelledOrders.length,
       totalRevenue,
       distributorPrepayments,
+      packagePayments: Number(cashClosing?.package_payments || 0),
+      prepaidWithdrawalUnits: Number(cashClosing?.withdrawal_units || 0),
       avgDeliveryTime,
       deliveryRate,
       topProducts,
       topVendedor,
       topRepartidor,
     };
-  }, [orders, user, isAdmin, isVendedor, isRepartidor, distributorPrepayments]);
+  }, [orders, user, isAdmin, isVendedor, isRepartidor, distributorPrepayments, cashClosing]);
 
   const formatTime = (minutes: number): string => {
     if (minutes < 60) return `${minutes} min`;
@@ -413,7 +427,7 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
                         <span className="text-sm font-medium">Ingresos del día</span>
                       </div>
                       <span className="text-2xl font-bold text-[hsl(var(--status-delivered))]">
-                        {formatCurrency(dailyStats.totalRevenue + dailyStats.distributorPrepayments)}
+                        {cashClosing ? formatCurrency(dailyStats.totalRevenue + dailyStats.distributorPrepayments + dailyStats.packagePayments) : '—'}
                       </span>
                     </div>
                     
@@ -421,8 +435,13 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
                     <div className="text-sm space-y-1 pt-2 border-t">
                       <div className="flex items-center justify-between text-muted-foreground">
                         <span>Ventas regulares</span>
-                        <span>{formatCurrency(dailyStats.totalRevenue)}</span>
+                        <span>{cashClosing ? formatCurrency(dailyStats.totalRevenue) : '—'}</span>
                       </div>
+                      {cashClosing && <>
+                        <div className="flex items-center justify-between text-purple-600"><span>Paquetes prepagados cobrados</span><span className="font-medium">{formatCurrency(dailyStats.packagePayments)}</span></div>
+                        <div className="flex items-center justify-between text-muted-foreground"><span>Retiros prepagados: {dailyStats.prepaidWithdrawalUnits} uds.</span><Badge variant="secondary">Sin nuevo ingreso</Badge></div>
+                      </>}
+                      {!cashClosing && <p className="text-xs text-muted-foreground">{cashError?'No se pudo verificar el cierre. Recalcula.':'Consultando ingresos completos...'}</p>}
                       {dailyStats.distributorPrepayments > 0 && (
                         <div className="flex items-center justify-between text-purple-600">
                           <span className="flex items-center gap-1">
