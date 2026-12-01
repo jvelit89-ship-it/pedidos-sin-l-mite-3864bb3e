@@ -53,3 +53,6 @@ verify_jwt = false
 
 [functions.issue-delivery-pin]
 verify_jwt = false
+
+[functions.mirror-backup]
+verify_jwt = false
