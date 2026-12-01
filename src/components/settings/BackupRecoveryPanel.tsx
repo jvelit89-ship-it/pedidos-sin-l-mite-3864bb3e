@@ -353,8 +353,8 @@ export function BackupRecoveryPanel() {
               <Shield className="w-5 h-5 text-amber-600 dark:text-amber-400" />
             </div>
             <div>
-              <CardTitle className="text-lg">Respaldo y Recuperación</CardTitle>
-              <CardDescription>Gestiona copias de seguridad y restauración de datos</CardDescription>
+              <CardTitle className="text-lg">Exportación manual y herramientas</CardTitle>
+              <CardDescription>Exportaciones complementarias; no son espejos completos</CardDescription>
             </div>
           </div>
           <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
@@ -387,7 +387,7 @@ export function BackupRecoveryPanel() {
             <HardDrive className="w-8 h-8 text-green-500" />
             <div>
               <p className="text-xs text-muted-foreground">Respaldos Auto.</p>
-              <p className="font-semibold text-sm">Activo (Diario)</p>
+              <p className="font-semibold text-sm">Consultar Backup Espejo</p>
             </div>
           </div>
         </div>
@@ -423,7 +423,7 @@ export function BackupRecoveryPanel() {
                 <FileJson className="w-5 h-5 text-orange-500" />
               )}
               <span className="text-xs">Exportar JSON</span>
-              <span className="text-[10px] text-muted-foreground">Archivo único completo</span>
+              <span className="text-[10px] text-muted-foreground">Exportación de tablas seleccionadas</span>
             </Button>
             <Button 
               variant="outline" 
@@ -534,176 +534,18 @@ export function BackupRecoveryPanel() {
               </AlertDialogContent>
             </AlertDialog>
 
-            {/* Restore from Backup */}
-            <input
-              type="file"
-              ref={fileInputRef}
-              accept=".json"
-              onChange={handleFileSelect}
-              className="hidden"
-            />
-            <Button 
-              variant="outline" 
-              className="justify-start gap-3 h-auto py-3"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <div className="p-2 rounded-md bg-amber-100 dark:bg-amber-900/30">
-                <Upload className="w-4 h-4 text-amber-600" />
-              </div>
-              <div className="text-left">
-                <p className="font-medium text-sm">Restaurar desde Backup</p>
-                <p className="text-xs text-muted-foreground">
-                  Selecciona un archivo JSON de respaldo para restaurar
-                </p>
-              </div>
-            </Button>
+
           </div>
         </div>
 
         {/* Info Footer */}
         <div className="pt-2 border-t">
           <p className="text-xs text-muted-foreground text-center">
-            💡 Los respaldos automáticos se realizan diariamente. Para mayor seguridad, 
-            exporta tus datos periódicamente.
+            Los respaldos verificados se consultan en Backup Espejo. Estas exportaciones no sustituyen el respaldo PostgreSQL.
           </p>
         </div>
       </CardContent>
 
-      {/* Restore Selection Dialog */}
-      <Dialog open={isRestoreDialogOpen} onOpenChange={setIsRestoreDialogOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <FileUp className="w-5 h-5 text-amber-500" />
-              Seleccionar Tablas a Restaurar
-            </DialogTitle>
-            <DialogDescription>
-              Selecciona qué datos deseas restaurar desde el backup. Los datos existentes serán reemplazados.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-4">
-            <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
-              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
-                <AlertTriangle className="w-4 h-4" />
-                <span className="text-sm font-medium">Acción Irreversible</span>
-              </div>
-              <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
-                Esta acción reemplazará los datos existentes. Asegúrate de tener un respaldo actual.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">Tablas disponibles en el backup:</Label>
-              {parsedBackup?.tables.map((table) => (
-                <div 
-                  key={table.name}
-                  className="flex items-center justify-between p-3 rounded-lg border bg-background/50"
-                >
-                  <div className="flex items-center gap-3">
-                    <Checkbox
-                      id={table.name}
-                      checked={selectedTables.includes(table.name)}
-                      onCheckedChange={() => handleTableToggle(table.name)}
-                    />
-                    <Label htmlFor={table.name} className="cursor-pointer">
-                      {getTableLabel(table.name)}
-                    </Label>
-                  </div>
-                  <Badge variant="secondary">{table.count} registros</Badge>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsRestoreDialogOpen(false)}>
-              Cancelar
-            </Button>
-            <Button 
-              onClick={handleRequestOtp}
-              disabled={selectedTables.length === 0 || isSendingOtp}
-              className="bg-amber-600 hover:bg-amber-700"
-            >
-              {isSendingOtp ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Enviando...
-                </>
-              ) : (
-                <>
-                  <Shield className="w-4 h-4 mr-2" />
-                  Solicitar Verificación
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* OTP Verification Dialog */}
-      <Dialog open={isOtpDialogOpen} onOpenChange={setIsOtpDialogOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Shield className="w-5 h-5 text-amber-500" />
-              Verificación de Seguridad
-            </DialogTitle>
-            <DialogDescription>
-              Ingresa el código de 6 dígitos enviado a {maskedEmail}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label>Código de verificación</Label>
-              <Input
-                type="text"
-                maxLength={6}
-                value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                placeholder="000000"
-                className="text-center text-2xl tracking-widest font-mono"
-              />
-            </div>
-
-            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800">
-              <p className="text-xs text-red-700 dark:text-red-300">
-                ⚠️ Al confirmar, los datos de las tablas seleccionadas serán reemplazados con los del backup.
-              </p>
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button 
-              variant="outline" 
-              onClick={() => {
-                setIsOtpDialogOpen(false);
-                setOtpCode('');
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button 
-              onClick={handleVerifyAndRestore}
-              disabled={otpCode.length !== 6 || isRestoring}
-              variant="destructive"
-            >
-              {isRestoring ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Restaurando...
-                </>
-              ) : (
-                <>
-                  <RotateCcw className="w-4 h-4 mr-2" />
-                  Confirmar Restauración
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </Card>
   );
 }
