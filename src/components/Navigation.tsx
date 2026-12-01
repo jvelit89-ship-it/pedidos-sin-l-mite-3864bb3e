@@ -39,6 +39,7 @@ const routePreloaders: Record<string, () => Promise<unknown>> = {
   '/suppliers': () => import('@/pages/SuppliersPage'),
   '/customers': () => import('@/pages/CustomersPage'),
   '/customers-map': () => import('@/pages/CustomersMapPage'),
+  '/staff-payroll': () => import('@/pages/StaffPayrollPage'),
   '/commissions': () => import('@/pages/CommissionsPage'),
   '/vendedores': () => import('@/pages/VendedoresPage'),
   '/repartidores': () => import('@/pages/RepartidoresPage'),
