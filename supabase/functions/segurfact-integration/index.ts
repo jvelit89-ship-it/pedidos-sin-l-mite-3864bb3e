@@ -99,7 +99,12 @@ async function saveLink(db,row,doc,state,number) {
   if(latest && (latest.event_type!=="document.created" || !["05","07","09","11"].includes(state))) {
     await db.from("segurfact_emissions").update({sunat_state:latest.state,sunat_event_at:latest.event_at,cdr_url:latest.cdr_url||linksFor(doc.external_id,latest.state).cdr_url}).eq("order_id",row.order_id);
   }
-  return {number,external_id:doc.external_id,state, ...linksFor(doc.external_id,state)};
+  const {data:linked}=await db.from("segurfact_emissions").select("sunat_state,pdf_url,xml_url,cdr_url").eq("order_id",row.order_id).single();
+  const currentState=linked?.sunat_state||state;
+  if(!["09","11"].includes(currentState)) {
+    await db.from("invoice_requests").update({status:"generated",invoice_file_url:BASE+"/downloads/document/pdf/"+doc.external_id,updated_at:new Date().toISOString()}).eq("id",row.request_id).eq("status","pending").is("invoice_file_url",null);
+  }
+  return {number,external_id:doc.external_id,state:currentState,...linksFor(doc.external_id,currentState)};
 }
 Deno.serve(async req=>{
   if(req.method==="OPTIONS")return new Response(null,{headers:cors});
@@ -131,10 +136,33 @@ Deno.serve(async req=>{
     const superadmin=roles.some(r=>r.role==="superadmin");
     const input=JSON.parse(raw), config=await getConfig(db);
     if(input.action==="connection") {
-      if(!config.api_token)return response({connected:false,emission_enabled:false,automatic_enabled:false});
-      const series=await api(config,"/api/document/series");
-      const serialized=JSON.stringify(series);
-      return response({connected:serialized.includes("F001")&&serialized.includes("B001"),emission_enabled:config.emission_enabled,automatic_enabled:config.automatic_enabled});
+      const flags={configured:!!config.api_token,webhook_configured:!!config.webhook_secret,emission_enabled:config.emission_enabled,automatic_enabled:config.automatic_enabled};
+      if(!config.api_token)return response({connected:false,...flags});
+      try {
+        const series=await api(config,"/api/document/series");
+        const serialized=JSON.stringify(series);
+        return response({connected:serialized.includes("F001")&&serialized.includes("B001"),...flags});
+      } catch {return response({connected:false,...flags});}
+    }
+    if(input.action==="configure") {
+      if(!superadmin)return response({error:"Solo superadmin puede configurar la conexión"},403);
+      const token=String(input.api_token||"").trim();
+      const secret=String(input.webhook_secret||"").trim();
+      if(!/^[A-Za-z0-9._-]{20,255}$/.test(token)||!/^whsec_[A-Za-z0-9]{40}$/.test(secret))return response({error:"Ingrese un token y un secreto de webhook válidos."},422);
+      try {
+        const series=await api({api_token:token},"/api/document/series");
+        const serialized=JSON.stringify(series);
+        if(!serialized.includes("F001")||!serialized.includes("B001"))return response({error:"El usuario no tiene acceso a F001 y B001."},422);
+      } catch {return response({error:"Segurfact no validó el token o no respondió."},422);}
+      const {error}=await db.from("segurfact_connection").update({api_token:token,webhook_secret:secret,emission_enabled:false,automatic_enabled:false}).eq("singleton",true);
+      if(error)return response({error:"No se pudo guardar la configuración."},500);
+      return response({success:true,connected:true,configured:true,webhook_configured:true,emission_enabled:false,automatic_enabled:false});
+    }
+    if(input.action==="disable_manual") {
+      if(!superadmin)return response({error:"Solo superadmin puede cambiar el modo de emisión"},403);
+      const {error}=await db.from("segurfact_connection").update({emission_enabled:false,automatic_enabled:false}).eq("singleton",true);
+      if(error)return response({error:"No se pudo desactivar."},500);
+      return response({success:true,emission_enabled:false});
     }
     if(!uuid(input.request_id))return response({error:"Solicitud inválida"},400);
     const {data:r,error:re}=await db.from("invoice_requests").select("*").eq("id",input.request_id).single();
