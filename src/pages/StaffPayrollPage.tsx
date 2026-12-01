@@ -137,11 +137,6 @@ export default function StaffPayrollPage(){
  };
  const rows=people.filter(p=>!p.payroll_parent_id).map(p=>{const l=current.find(x=>x.person_id===p.id);return {p,l,b:l?balances(p,l):null};});
  const periodRows=rows.filter(({p,l})=>!!l||(half==='month'?p.frequency!=='biweekly':p.frequency==='biweekly'));
- const approved=periodRows.filter(r=>r.l?.status==='approved'&&r.b&&!r.b.conflict);
- const approvedNet=approved.reduce((n,r)=>n+net(r.l!),0);
- const approvedPaid=approved.reduce((n,r)=>n+r.b!.paid,0);
- const approvedDue=approved.reduce((n,r)=>n+r.b!.due,0);
- const cashMonth=payments.filter(p=>!p.voided_at&&p.paid_on.slice(0,7)===month).reduce((n,p)=>n+Number(p.salary_amount)+Number(p.commission_amount),0);
  // Read-only monthly consolidation, independent of the selected operational pay period.
  const monthlySummary=useMemo(()=>{
   const start=month+'-01',middle=month+'-16',end=nextMonth;
@@ -297,7 +292,7 @@ export default function StaffPayrollPage(){
  return <div className="p-4 md:p-6 space-y-5">
   <div className="flex flex-wrap gap-3 justify-between items-center"><div><p className="text-xs font-semibold text-primary uppercase tracking-wider">Administración · Recursos humanos</p><h1 className="text-2xl md:text-3xl font-bold flex gap-2 items-center"><Users className="h-7 w-7"/> Personal y pagos</h1><p className="text-sm text-muted-foreground">Fichas de personal, remuneraciones, liquidaciones y pagos registrados.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>void load()} disabled={loading||busy}><RefreshCw className={'h-4 w-4 mr-2 '+(loading?'animate-spin':'')}/> Actualizar</Button><Button onClick={()=>edit()} disabled={busy}><Plus className="h-4 w-4 mr-2"/> Nuevo personal</Button></div></div>
   {!company&&<p className="text-sm text-destructive">Selecciona una empresa activa.</p>}{error&&<p className="text-sm text-destructive">No se pudo verificar la información: {error}</p>}
-  <div className="grid grid-cols-2 lg:grid-cols-5 gap-3"><Metric label="Personal activo" value={loading?'—':people.filter(p=>p.active).length} note="Incluye equipo importado" icon={Users}/><Metric label="Neto aprobado" value={loading||error?'—':money(approvedNet)} note="Liquidaciones del período" icon={Wallet}/><Metric label="Pagado del período" value={loading||error?'—':money(approvedPaid)} note="Incluye pagos previos de comisión" icon={CheckCircle2}/><Metric label="Saldo aprobado pendiente" value={loading||error?'—':money(approvedDue)} note="Excluye borradores y conflictos" icon={Clock}/><Metric label="Pagos registrados este mes" value={loading||error?'—':money(cashMonth)} note="Por fecha de pago; nuevo módulo" icon={ReceiptText}/></div>
+  <div className="w-full sm:max-w-[240px]"><Metric label="Personal activo" value={loading||error?'—':people.filter(p=>p.active).length} note="Incluye equipo importado" icon={Users}/></div>
   {view==='payroll'&&<Card><CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><Wallet className="h-5 w-5 text-primary"/> Resumen mensual de remuneraciones</CardTitle><p className="text-xs text-muted-foreground">{new Date(month+'-01T12:00:00Z').toLocaleDateString('es-PE',{month:'long',year:'numeric',timeZone:'America/Lima'})} · Incluye todo el personal con movimientos, incluso retirados. Independiente de la quincena seleccionada.</p></CardHeader><CardContent className="space-y-3">
    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
     <Metric label="Total pagado del mes liquidado" value={loading||error?'—':money(monthlySummary.paid)} note="Ambas quincenas, sin importar fecha de pago" icon={Wallet}/>
