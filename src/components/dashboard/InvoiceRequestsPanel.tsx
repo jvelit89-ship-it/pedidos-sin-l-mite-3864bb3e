@@ -7,7 +7,6 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useInvoiceRequests } from '@/hooks/useInvoiceRequests';
-import { SegurfactConnectionPanel, SegurfactReceiptPanel } from './SegurfactIntegrationPanel';
 import { useSettings } from '@/contexts/SettingsContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -365,7 +364,6 @@ Saludos cordiales`;
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <SegurfactConnectionPanel />
           {requests.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-4">
               No hay solicitudes de comprobantes
@@ -453,8 +451,6 @@ Saludos cordiales`;
                   </span>
                 </div>
               </div>
-
-              <SegurfactReceiptPanel key={selectedRequest.id} requestId={selectedRequest.id} onLinked={() => { void refetch(); void handleOpenRequest(selectedRequest); }} />
 
               {/* File upload section */}
               <div className="space-y-2">
