@@ -1,6 +1,6 @@
 import {Fragment,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Navigate} from 'react-router-dom';
-import {Users,Wallet,Clock,CheckCircle2,Plus,RefreshCw,Download,UserRound,Calculator,History,ShieldCheck,Search,Trash2,ReceiptText,ChevronDown,ChevronRight} from 'lucide-react';
+import {Users,Wallet,Clock,CheckCircle2,Plus,RefreshCw,Download,UserRound,Calculator,History,ShieldCheck,Search,Trash2,ChevronDown,ChevronRight} from 'lucide-react';
 import {useAuth} from '@/contexts/AuthContext';
 import {supabase} from '@/integrations/supabase/client';
 import {Card,CardContent,CardHeader,CardTitle} from '@/components/ui/card';
@@ -302,14 +302,13 @@ export default function StaffPayrollPage(){
  return <div className="p-4 md:p-6 space-y-5">
   <div className="flex flex-wrap gap-3 justify-between items-center"><div><p className="text-xs font-semibold text-primary uppercase tracking-wider">Administración · Recursos humanos</p><h1 className="text-2xl md:text-3xl font-bold flex gap-2 items-center"><Users className="h-7 w-7"/> Personal y pagos</h1><p className="text-sm text-muted-foreground">Fichas de personal, remuneraciones, liquidaciones y pagos registrados.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>void load()} disabled={loading||busy}><RefreshCw className={'h-4 w-4 mr-2 '+(loading?'animate-spin':'')}/> Actualizar</Button><Button onClick={()=>edit()} disabled={busy}><Plus className="h-4 w-4 mr-2"/> Nuevo personal</Button></div></div>
   {!company&&<p className="text-sm text-destructive">Selecciona una empresa activa.</p>}{error&&<p className="text-sm text-destructive">No se pudo verificar la información: {error}</p>}
-  <div className="w-full sm:max-w-[240px]"><Metric label="Personal activo" value={loading||error?'—':people.filter(p=>p.active).length} note="Incluye equipo importado" icon={Users}/></div>
   {view==='payroll'&&<Card><CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><Wallet className="h-5 w-5 text-primary"/> Resumen mensual de remuneraciones</CardTitle><p className="text-xs text-muted-foreground">{new Date(month+'-01T12:00:00Z').toLocaleDateString('es-PE',{month:'long',year:'numeric',timeZone:'America/Lima'})} · Incluye todo el personal con movimientos, incluso retirados. Independiente de la quincena seleccionada.</p></CardHeader><CardContent className="space-y-3">
    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
     <Metric label="Total pagado del mes liquidado" value={loading||error?'—':money(monthlySummary.paid)} note="Ambas quincenas, sin importar fecha de pago" icon={Wallet}/>
     <Metric label="1ª quincena pagada" value={loading||error?'—':money(monthlySummary.first)} note="Período del 1 al 15" icon={CheckCircle2}/>
     <Metric label="2ª quincena pagada" value={loading||error?'—':money(monthlySummary.second)} note="Período del 16 al cierre" icon={CheckCircle2}/>
     <Metric label="Pendiente mensual aprobado" value={loading||error?'—':money(monthlySummary.due)} note={monthlySummary.conflicts?'Excluye casos por conciliar':'No incluye períodos sin liquidar'} icon={Clock}/>
-    <Metric label="Desembolsado en el mes" value={loading||error?'—':money(monthlySummary.cash)} note="Por fecha real de pago; incluye otras quincenas" icon={ReceiptText}/>
+    <Metric label="Personal activo" value={loading||error?'—':people.filter(p=>p.active&&!p.payroll_parent_id).length} note="Trabajadores en planilla activa" icon={Users}/>
    </div>
    {!loading&&!error&&<><p className="text-xs text-muted-foreground">{monthlySummary.paidCount} con liquidación mensual completa pagada · {monthlySummary.pendingCount} con saldo aprobado pendiente. {monthlySummary.other>0?'Otros períodos del mes: '+money(monthlySummary.other)+'. ':''}Los pagos anulados no se suman.</p>
    {(monthlySummary.conflicts>0||monthlySummary.crossMonth!==0||monthlySummary.unknownCash!==0||monthlySummary.unassigned!==0)&&<p className="text-xs text-amber-700 dark:text-amber-400">Revisión: {monthlySummary.conflicts} liquidaciones con conflicto; {money(monthlySummary.crossMonth)} de comisiones antiguas sin asignación inequívoca al mes; {money(monthlySummary.unknownCash)} sin fecha de pago verificable; {money(monthlySummary.unassigned)} de desembolsos sin ficha vinculada. No se atribuyen importes ambiguos a una quincena.</p>}
