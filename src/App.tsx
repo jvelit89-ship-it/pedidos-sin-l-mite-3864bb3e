@@ -24,6 +24,7 @@ const CompaniesPage = lazy(() => import('./pages/CompaniesPage'));
 const RoutePage = lazy(() => import('./pages/RoutePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage'));
+const StaffPayrollPage = lazy(() => import('./pages/StaffPayrollPage'));
 const CommissionsPage = lazy(() => import('./pages/CommissionsPage'));
 const ManualPage = lazy(() => import('./pages/ManualPage'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
@@ -129,6 +130,7 @@ const App = () => {
                     <Route path="/repartidores" element={<RepartidoresPage />} />
                     <Route path="/operarios" element={<OperariosPage />} />
                     <Route path="/commissions" element={<CommissionsPage />} />
+                    <Route path="/staff-payroll" element={<StaffPayrollPage />} />
                     <Route path="/manual" element={<ManualPage />} />
                     <Route path="/logs" element={<AuditLogsPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
