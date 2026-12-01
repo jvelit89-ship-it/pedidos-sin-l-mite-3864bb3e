@@ -20,9 +20,10 @@ Deno.serve(async req=>{
   if(error||!user||!user.email||!user.email_confirmed_at)return reply({error:'Sesión no válida'},401);
   const db=createClient(url,service);
   const {data:roles,error:roleError}=await db.from('user_roles').select('role').eq('user_id',user.id);
-  const owner=Deno.env.get('MIRROR_OWNER_USER_ID');
+  const {data:config,error:configError}=await db.from('mirror_backup_config').select('owner_user_id,otp_secret,otp_from').eq('id',true).maybeSingle();
+  const owner=config?.owner_user_id;
   // Global database backups require explicit infrastructure-owner authorization AND superadmin role.
-  if(roleError||!owner||user.id!==owner||!roles?.some(r=>r.role==='superadmin'))return reply({error:'Acceso exclusivo al Superadmin autorizado'},403);
+  if(roleError||configError||!owner||user.id!==owner||!roles?.some(r=>['admin','superadmin'].includes(r.role)))return reply({error:'Acceso exclusivo al Superadmin autorizado'},403);
   const b=await req.json();
   if(b.action==='status'){
    const [p,j,w]=await Promise.all([
@@ -41,10 +42,10 @@ Deno.serve(async req=>{
    if(e)return reply({error:'Hay otro trabajo activo o el servicio no está disponible'},409);
    return reply({success:true});
   }
-  const secret=Deno.env.get('MIRROR_OTP_SECRET');
+  const secret=config?.otp_secret;
   if(!secret||secret.length<32)return reply({error:'OTP no configurado'},503);
   if(b.action==='request_otp'&&uuid(b.pointId)){
-   const resend=Deno.env.get('RESEND_API_KEY'),from=Deno.env.get('MIRROR_OTP_FROM');
+   const resend=Deno.env.get('RESEND_API_KEY'),from=config?.otp_from;
    if(!resend||!from)return reply({error:'Correo OTP no configurado'},503);
    const challenge=crypto.randomUUID(),code=randomCode();
    const {data:status,error:e}=await db.rpc('mirror_issue_challenge',{p_user:user.id,p_point:b.pointId,p_digest:await digest(secret,user.id,challenge,code),p_challenge:challenge});
