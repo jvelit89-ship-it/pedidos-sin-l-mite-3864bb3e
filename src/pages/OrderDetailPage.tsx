@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useSalesNote } from '@/hooks/useSalesNote';
 import { SalesNotePrint } from '@/components/SalesNotePrint';
+import { OrderReceiptButton } from '@/components/OrderReceiptButton';
 import { toast } from 'sonner';
 import { 
   ArrowLeft, 
@@ -39,6 +40,8 @@ interface OrderWithItems {
   id: string;
   customer_id: string;
   customer_name: string;
+  document_number?: string | null;
+  document_type?: string | null;
   customer_type?: 'minorista' | 'mayorista' | 'distribuidor' | null;
   delivery_address: string | null;
   customer_latitude: number | null;
@@ -565,6 +568,8 @@ export default function OrderDetailPage() {
           Descargar Nota de Venta
         </Button>
       </motion.div>
+
+      <OrderReceiptButton key={order.id} order={order} />
 
       {/* Actions */}
       {canChangeStatus && order.status !== 'cancelled' && order.status !== 'delivered' && (
