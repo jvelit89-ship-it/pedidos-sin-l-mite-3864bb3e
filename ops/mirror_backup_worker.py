@@ -68,7 +68,6 @@ def snapshot(job,reason):
         raise
 def restore_test(job,point):
     if not target_ready():raise RuntimeError("isolated target required")
-    # Capture the current source before any restore drill.
     # Restore exclusively into a fresh database on a different cluster.
     row=query("SELECT sha256 FROM public.mirror_backup_points WHERE state='verified' AND id="+literal(point))
     encrypted=file_for(point)
