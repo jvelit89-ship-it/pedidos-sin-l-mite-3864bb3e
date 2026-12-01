@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
-import { FileText, Loader2, RefreshCw, Settings2 } from 'lucide-react';
+import { FileText, Loader2, RefreshCw, Settings2, Search } from 'lucide-react';
 
 const BASE='https://innsanma.segurfact.com';
 const WEBHOOK='https://pedidos-api.169-58-90-214.sslip.io/functions/v1/segurfact-integration';
@@ -28,6 +28,7 @@ export function OrderReceiptButton({order}:{order:Order}){
   const {user}=useAuth();
   const [open,setOpen]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [searching,setSearching]=useState(false);
   const [data,setData]=useState<any>(null);
   const [type,setType]=useState<'boleta'|'factura'>('boleta');
   const [number,setNumber]=useState('');
@@ -61,6 +62,20 @@ export function OrderReceiptButton({order}:{order:Order}){
     setOpen(true);setData(null);setSettings(false);setPaid(false);setUnique(false);setMessage('');setBusy(true);
     try{await load(true);}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
+  const lookupDocument=async()=>{
+    if(searching||busy||data?.request||data?.document||number.length!==(type==='factura'?11:8))return;
+    setSearching(true);setMessage('');
+    try{
+      const result=await call('lookup_document',{order_id:order.id,document_type:type==='factura'?'ruc':'dni',document_number:number});
+      const d=result?.document;
+      if(!d?.name)throw Error('No se encontraron datos.');
+      setName(d.name);
+      if(d.address)setAddress(d.address);
+      setPaid(false);setUnique(false);
+      toast.success('Documento encontrado');
+    }catch(e){setMessage((e as Error).message);}
+    finally{setSearching(false);}
+  };
   const request=async()=>{
     setBusy(true);setMessage('');
     try{
@@ -93,7 +108,7 @@ export function OrderReceiptButton({order}:{order:Order}){
     <Button variant="outline" className="w-full gap-2" onClick={show}>
       <FileText className="w-4 h-4"/>{doc?.document_number?'Ver comprobante '+doc.document_number:existing?'Ver solicitud de comprobante':'Solicitar boleta o factura'}
     </Button>
-    <Dialog open={open} onOpenChange={v=>{if(!busy){setOpen(v);setToken('');setSecret('');}}}>
+    <Dialog open={open} onOpenChange={v=>{if(!busy&&!searching){setOpen(v);setToken('');setSecret('');}}}>
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{settings?'Configurar conexión':'Boleta o factura del pedido'}</DialogTitle><DialogDescription>Emisión exclusivamente manual mediante Segurfact · Total S/ {Number(order.total).toFixed(2)}</DialogDescription></DialogHeader>
         {settings?<div className="space-y-3">
@@ -104,7 +119,7 @@ export function OrderReceiptButton({order}:{order:Order}){
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={enable} onChange={e=>setEnable(e.target.checked)}/>Habilitar emisión manual tras validar la conexión</label>
           <div className="flex gap-2"><Button variant="outline" onClick={()=>{setSettings(false);setToken('');setSecret('');}} disabled={busy}>Volver</Button><Button onClick={configure} disabled={busy||!token.trim()}>Validar y guardar</Button></div>
         </div>:<>
-          {canConfigure&&<Button size="sm" variant="outline" className="w-full gap-2" disabled={busy} onClick={()=>{setEnable(false);setSettings(true);setMessage('')}}><Settings2 className="w-4 h-4"/>Configurar conexión con Segurfact</Button>}
+          {canConfigure&&<Button size="sm" variant="outline" className="w-full gap-2" disabled={busy||searching} onClick={()=>{setEnable(false);setSettings(true);setMessage('')}}><Settings2 className="w-4 h-4"/>Configurar conexión con Segurfact</Button>}
           {doc?<div className="space-y-3">
             <Badge variant="outline">{doc.status==='linked'?(states[doc.sunat_state]||'Registrado'):'Emisión por conciliar'}</Badge>
             {doc.document_number&&<p className="text-lg font-semibold">{doc.document_number}</p>}
@@ -115,14 +130,14 @@ export function OrderReceiptButton({order}:{order:Order}){
             {!data&&busy&&<p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin"/>Cargando datos del comprobante…</p>}
             {data&&!data.configured&&<p className="text-xs text-muted-foreground">Conexión pendiente. La solicitud quedará registrada sin emitir.</p>}
             {data?.multiple_requests?<p className="text-sm text-destructive">Existen varias solicitudes. Revise antes de emitir.</p>:<div className="space-y-3">
-              <Label>Tipo de comprobante</Label><div className="flex gap-2">{(['boleta','factura'] as const).map(t=><Button key={t} size="sm" variant={type===t?'default':'outline'} disabled={busy||locked} onClick={()=>{setType(t);setNumber('')}}>{t==='boleta'?'Boleta':'Factura'}</Button>)}</div>
-              <div><Label htmlFor="s-number">{type==='factura'?'RUC':'DNI'}</Label><Input id="s-number" inputMode="numeric" maxLength={type==='factura'?11:8} value={number} disabled={locked||busy} onChange={e=>setNumber(e.target.value.replace(/\D/g,''))}/></div>
-              <div><Label htmlFor="s-name">Nombre o razón social</Label><Input id="s-name" value={name} disabled={locked||busy} onChange={e=>setName(e.target.value)}/></div>
-              <div><Label htmlFor="s-address">Dirección fiscal{type==='factura'?' (obligatoria)':''}</Label><Input id="s-address" value={address} disabled={locked||busy} onChange={e=>setAddress(e.target.value)}/></div>
+              <Label>Tipo de comprobante</Label><div className="flex gap-2">{(['boleta','factura'] as const).map(t=><Button key={t} size="sm" variant={type===t?'default':'outline'} disabled={busy||searching||locked} onClick={()=>{setType(t);setNumber('');setName('');setAddress('');setPaid(false);setUnique(false);setMessage('')}}>{t==='boleta'?'Boleta':'Factura'}</Button>)}</div>
+              <div><Label htmlFor="s-number">{type==='factura'?'RUC':'DNI'}</Label><div className="flex gap-2"><Input id="s-number" inputMode="numeric" maxLength={type==='factura'?11:8} value={number} disabled={locked||busy||searching} onChange={e=>{setNumber(e.target.value.replace(/\D/g,''));setMessage('');setPaid(false);setUnique(false);}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void lookupDocument();}}}/><Button type="button" variant="outline" className="shrink-0 gap-1" disabled={!data||locked||busy||searching||number.length!==(type==='factura'?11:8)} onClick={lookupDocument}>{searching?<Loader2 className="w-4 h-4 animate-spin"/>:<Search className="w-4 h-4"/>}Buscar</Button></div></div>
+              <div><Label htmlFor="s-name">Nombre o razón social</Label><Input id="s-name" value={name} disabled={locked||busy||searching} onChange={e=>setName(e.target.value)}/></div>
+              <div><Label htmlFor="s-address">Dirección fiscal{type==='factura'?' (obligatoria)':''}</Label><Input id="s-address" value={address} disabled={locked||busy||searching} onChange={e=>setAddress(e.target.value)}/></div>
               {order.status!=='delivered'?<p className="text-sm text-muted-foreground">La emisión está disponible cuando el pedido esté entregado.</p>:<>
                 <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={paid} onChange={e=>setPaid(e.target.checked)}/>Confirmo pago al contado</label>
                 <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={unique} onChange={e=>setUnique(e.target.checked)}/>Confirmo que no existe otro comprobante</label>
-                <Button className="w-full" onClick={request} disabled={busy||!data||!paid||!unique||number.length!==(type==='factura'?11:8)||!name.trim()||(type==='factura'&&!address.trim())}>{busy&&<Loader2 className="w-4 h-4 mr-2 animate-spin"/>}{data?.emission_enabled?'Solicitar '+type:'Guardar solicitud'}</Button>
+                <Button className="w-full" onClick={request} disabled={busy||searching||!data||!paid||!unique||number.length!==(type==='factura'?11:8)||!name.trim()||(type==='factura'&&!address.trim())}>{busy&&<Loader2 className="w-4 h-4 mr-2 animate-spin"/>}{data?.emission_enabled?'Solicitar '+type:'Guardar solicitud'}</Button>
               </>}
             </div>}
           </>}
