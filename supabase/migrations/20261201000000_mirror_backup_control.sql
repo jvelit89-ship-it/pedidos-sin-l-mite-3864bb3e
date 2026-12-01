@@ -75,4 +75,16 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.mirror_issue_challenge(uuid,uuid,text,uuid),public.mirror_verify_challenge(uuid,uuid,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.mirror_issue_challenge(uuid,uuid,text,uuid),public.mirror_verify_challenge(uuid,uuid,text) TO service_role;
+
+-- Only the service role may read the explicitly designated infrastructure owner and OTP secret.
+CREATE TABLE IF NOT EXISTS public.mirror_backup_config (
+ id boolean PRIMARY KEY DEFAULT true CHECK(id),
+ owner_user_id uuid NOT NULL,
+ otp_secret text NOT NULL CHECK(length(otp_secret)>=32),
+ otp_from text NOT NULL
+);
+ALTER TABLE public.mirror_backup_config ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.mirror_backup_config FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.mirror_backup_config TO service_role;
+
 NOTIFY pgrst,'reload schema';
