@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll INSANMA backup requests
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+Unit=insanma-mirror.service
+
+[Install]
+WantedBy=timers.target
