@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -42,6 +42,7 @@ export function OrderReceiptButton({order}:{order:Order}){
   const [secret,setSecret]=useState('');
   const [enable,setEnable]=useState(false);
   const allowed=user?.role==='admin'||user?.role==='superadmin';
+  const canConfigure=user?.role==='superadmin'||(user?.role==='admin'&&user?.email?.toLowerCase()==='jvelit89@gmail.com')||data?.can_configure===true;
   const load=async(fill=false)=>{
     const result=await call('order_status',{order_id:order.id});
     setData(result);
@@ -54,10 +55,10 @@ export function OrderReceiptButton({order}:{order:Order}){
     }
     return result;
   };
-  useEffect(()=>{if(allowed){setData(null);void load().catch(()=>{});}},[order.id,allowed]);
+  // Fetch fiscal data only when the administrator explicitly opens the receipt dialog.
   if(!allowed)return null;
   const show=async()=>{
-    setOpen(true);setSettings(false);setPaid(false);setUnique(false);setMessage('');setBusy(true);
+    setOpen(true);setData(null);setSettings(false);setPaid(false);setUnique(false);setMessage('');setBusy(true);
     try{await load(true);}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
   const request=async()=>{
@@ -96,14 +97,14 @@ export function OrderReceiptButton({order}:{order:Order}){
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{settings?'Configurar conexión':'Boleta o factura del pedido'}</DialogTitle><DialogDescription>Emisión exclusivamente manual mediante Segurfact · Total S/ {Number(order.total).toFixed(2)}</DialogDescription></DialogHeader>
         {settings?<div className="space-y-3">
-          <p className="text-xs text-muted-foreground">Configuración única del superadministrador. Use el token API de un usuario autorizado de INNSANMA. El webhook es opcional para la emisión manual.</p>
+          <p className="text-xs text-muted-foreground">Configuración única del administrador principal. Use el token API de un usuario autorizado de INNSANMA. El webhook es opcional para la emisión manual.</p>
           <div><Label htmlFor="s-token">Token API</Label><Input id="s-token" type="password" autoComplete="new-password" value={token} onChange={e=>setToken(e.target.value)}/></div>
           <div><Label>URL webhook (opcional)</Label><Input readOnly value={WEBHOOK}/></div>
           <div><Label htmlFor="s-secret">Secreto webhook (opcional)</Label><Input id="s-secret" type="password" autoComplete="new-password" value={secret} onChange={e=>setSecret(e.target.value)}/></div>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={enable} onChange={e=>setEnable(e.target.checked)}/>Habilitar emisión manual tras validar la conexión</label>
           <div className="flex gap-2"><Button variant="outline" onClick={()=>{setSettings(false);setToken('');setSecret('');}} disabled={busy}>Volver</Button><Button onClick={configure} disabled={busy||!token.trim()}>Validar y guardar</Button></div>
         </div>:<>
-          {user?.role==='superadmin'&&<Button size="sm" variant="ghost" className="justify-self-end gap-2" disabled={busy} onClick={()=>{setEnable(false);setSettings(true);setMessage('')}}><Settings2 className="w-4 h-4"/>Configurar conexión</Button>}
+          {canConfigure&&<Button size="sm" variant="outline" className="w-full gap-2" disabled={busy} onClick={()=>{setEnable(false);setSettings(true);setMessage('')}}><Settings2 className="w-4 h-4"/>Configurar conexión con Segurfact</Button>}
           {doc?<div className="space-y-3">
             <Badge variant="outline">{doc.status==='linked'?(states[doc.sunat_state]||'Registrado'):'Emisión por conciliar'}</Badge>
             {doc.document_number&&<p className="text-lg font-semibold">{doc.document_number}</p>}
@@ -111,7 +112,8 @@ export function OrderReceiptButton({order}:{order:Order}){
             <div className="flex gap-2 flex-wrap"><Button asChild variant="outline"><a href={BASE+'/downloads/document/pdf/'+external+'/'+format} target="_blank" rel="noopener noreferrer">PDF {format==='a4'?'A4':'80 mm'}</a></Button><Button asChild variant="outline"><a href={BASE+'/downloads/document/xml/'+external} target="_blank" rel="noopener noreferrer">XML</a></Button></div></>:<p className="text-sm text-muted-foreground">No vuelva a solicitar una emisión hasta verificarla en Segurfact.</p>}
             <Button variant="ghost" size="sm" onClick={refresh} disabled={busy}><RefreshCw className="w-4 h-4 mr-2"/>Actualizar estado</Button>
           </div>:alreadyManual?<div className="space-y-2"><Badge variant="outline">Comprobante registrado anteriormente</Badge><p className="text-sm">No se generará otro comprobante para este pedido.</p>{existing.invoice_file_url&&<Button variant="outline" asChild><a href={existing.invoice_file_url} target="_blank" rel="noopener noreferrer">Ver archivo registrado</a></Button>}</div>:<>
-            {!data?.configured&&<p className="text-xs text-muted-foreground">Conexión pendiente. La solicitud quedará registrada sin emitir.</p>}
+            {!data&&busy&&<p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin"/>Cargando datos del comprobante…</p>}
+            {data&&!data.configured&&<p className="text-xs text-muted-foreground">Conexión pendiente. La solicitud quedará registrada sin emitir.</p>}
             {data?.multiple_requests?<p className="text-sm text-destructive">Existen varias solicitudes. Revise antes de emitir.</p>:<div className="space-y-3">
               <Label>Tipo de comprobante</Label><div className="flex gap-2">{(['boleta','factura'] as const).map(t=><Button key={t} size="sm" variant={type===t?'default':'outline'} disabled={busy||locked} onClick={()=>{setType(t);setNumber('')}}>{t==='boleta'?'Boleta':'Factura'}</Button>)}</div>
               <div><Label htmlFor="s-number">{type==='factura'?'RUC':'DNI'}</Label><Input id="s-number" inputMode="numeric" maxLength={type==='factura'?11:8} value={number} disabled={locked||busy} onChange={e=>setNumber(e.target.value.replace(/\D/g,''))}/></div>
