@@ -167,6 +167,26 @@ Deno.serve(async req=>{
       if(error)return response({error:"No se pudo desactivar."},500);
       return response({success:true,emission_enabled:false});
     }
+    if(input.action==="lookup_document") {
+      if(!uuid(input.order_id))return response({error:"Pedido inválido"},400);
+      const kind=input.document_type, number=String(input.document_number||"").trim();
+      if(!((kind==="dni"&&/^\d{8}$/.test(number))||(kind==="ruc"&&validRuc(number))))return response({error:"Ingrese un DNI o RUC válido."},422);
+      const {data:o,error:oe}=await db.from("orders").select("id,company_id").eq("id",input.order_id).single();
+      if(oe||!o)return response({error:"Pedido inexistente"},404);
+      if(!superadmin) {
+        const {data:p}=await db.from("profiles").select("company_id").eq("user_id",uid).maybeSingle();
+        if(!p||p.company_id!==o.company_id)return response({error:"Sin permisos"},403);
+      }
+      if(!config.api_token)return response({error:"Configure la conexión con Segurfact antes de buscar documentos."},409);
+      try {
+        const result=await api(config,"/api/service/"+kind+"/"+number);
+        const d=result?.data;
+        if(result?.success!==true||!d||typeof d.name!=="string"||!d.name.trim())return response({error:"No se encontraron datos del documento o el proveedor no está disponible."},422);
+        return response({success:true,document:{name:d.name.trim(),address:typeof d.address==="string"?d.address.trim():"",state:d.state||null,condition:d.condition||null}});
+      } catch {
+        return response({error:"No se pudo consultar el documento en Segurfact. Puede completar los datos manualmente."},503);
+      }
+    }
     if(["order_status","request_order"].includes(input.action)) {
       if(!uuid(input.order_id))return response({error:"Pedido inválido"},400);
       const {data:o,error:oe}=await db.from("orders").select("*").eq("id",input.order_id).single();
