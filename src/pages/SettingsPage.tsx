@@ -186,6 +186,7 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {(user?.role === 'admin' || user?.role === 'superadmin') && <Button variant="outline" className="w-full gap-2" onClick={() => navigate('/staff-payroll')}>Personal y pagos</Button>}
       {isAdmin && <BackupRecoveryPanel />}
 
       <Button variant="destructive" className="w-full gap-2" onClick={handleLogout}><LogOut className="w-4 h-4" /> {t.logout}</Button>
