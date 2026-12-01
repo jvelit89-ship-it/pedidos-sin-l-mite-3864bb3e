@@ -134,6 +134,8 @@ Deno.serve(async req=>{
     const {data:roles,error:roleError}=await db.from("user_roles").select("role").eq("user_id",uid);
     if(roleError||!roles?.some(r=>["admin","superadmin"].includes(r.role)))return response({error:"Sin permisos"},403);
     const superadmin=roles.some(r=>r.role==="superadmin");
+    // Existing owner account has the admin role; authenticate its verified identity without elevating its tenant role.
+    const canConfigure=superadmin||(roles.some(r=>r.role==="admin")&&authData.user.email_confirmed_at&&authData.user.email?.toLowerCase()==="jvelit89@gmail.com");
     const input=JSON.parse(raw), config=await getConfig(db);
     if(input.action==="connection") {
       const flags={configured:!!config.api_token,webhook_configured:!!config.webhook_secret,emission_enabled:config.emission_enabled,automatic_enabled:config.automatic_enabled};
@@ -145,7 +147,7 @@ Deno.serve(async req=>{
       } catch {return response({connected:false,...flags});}
     }
     if(input.action==="configure") {
-      if(!superadmin)return response({error:"Solo superadmin puede configurar la conexión"},403);
+      if(!canConfigure)return response({error:"Solo el administrador principal puede configurar la conexión"},403);
       const token=String(input.api_token||"").trim();
       const secret=String(input.webhook_secret||"").trim();
       if(!/^[A-Za-z0-9._-]{20,255}$/.test(token)||(secret&&!/^whsec_[A-Za-z0-9]{40}$/.test(secret)))return response({error:"Ingrese un token válido. El secreto de webhook es opcional."},422);
@@ -160,7 +162,7 @@ Deno.serve(async req=>{
       return response({success:true,connected:true,configured:true,webhook_configured:!!secret,emission_enabled:manual,automatic_enabled:false});
     }
     if(input.action==="disable_manual") {
-      if(!superadmin)return response({error:"Solo superadmin puede cambiar el modo de emisión"},403);
+      if(!canConfigure)return response({error:"Solo el administrador principal puede cambiar el modo de emisión"},403);
       const {error}=await db.from("segurfact_connection").update({emission_enabled:false,automatic_enabled:false}).eq("singleton",true);
       if(error)return response({error:"No se pudo desactivar."},500);
       return response({success:true,emission_enabled:false});
@@ -176,7 +178,7 @@ Deno.serve(async req=>{
       const {data:requests,error:re}=await db.from("invoice_requests").select("id,receipt_type,document_type,document_number,customer_name,customer_address,status,invoice_file_url").eq("order_id",o.id).eq("company_id",o.company_id).limit(2);
       const {data:ledger,error:le}=await db.from("segurfact_emissions").select("order_id,request_id,reference,status,document_id,external_id,document_number,document_type_id,sunat_state,pdf_url,xml_url,cdr_url,created_at").eq("order_id",o.id).maybeSingle();
       if(re||le)return response({error:"No se pudo consultar el comprobante"},503);
-      if(input.action==="order_status")return response({request:requests?.[0]||null,document:ledger||null,multiple_requests:(requests?.length||0)>1,configured:!!config.api_token,emission_enabled:config.emission_enabled});
+      if(input.action==="order_status")return response({request:requests?.[0]||null,document:ledger||null,multiple_requests:(requests?.length||0)>1,configured:!!config.api_token,emission_enabled:config.emission_enabled,can_configure:!!canConfigure});
       if(ledger)return response({error:"El pedido ya tiene una reserva o comprobante. No vuelva a emitir."},409);
       if((requests?.length||0)>1)return response({error:"Hay más de una solicitud. Revise antes de emitir."},409);
       if(input.confirmed_paid!==true||input.confirmed_no_previous_receipt!==true)return response({error:"Confirme el pago al contado y que no exista otro comprobante."},422);
