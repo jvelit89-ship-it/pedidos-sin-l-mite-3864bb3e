@@ -50,7 +50,7 @@ export function OrderReceiptButton({order}:{order:Order}){
       const value=r?.document_number||order.document_number||'';
       setType(r?.receipt_type||(String(value).length===11?'factura':'boleta'));
       setNumber(value);setName(r?.customer_name||order.customer_name||'');
-      setAddress(r?.customer_address||order.delivery_address||'');
+      setAddress(r ? (r.customer_address ?? '') : (order.delivery_address ?? ''));
     }
     return result;
   };
