@@ -15,7 +15,7 @@ import { generateSecurePassword } from '@/lib/passwordGenerator';
 import { Language, Currency, Timezone, CURRENCY_CONFIG, TIMEZONE_CONFIG } from '@/types';
 import { User, LogOut, RefreshCw, Wifi, WifiOff, Globe, Key, Eye, EyeOff, Copy, Clock } from 'lucide-react';
 import { toast } from 'sonner';
-import { BackupRecoveryPanel } from '@/components/settings/BackupRecoveryPanel';
+import { MirrorBackupPanel } from '@/components/settings/MirrorBackupPanel';
 
 export default function SettingsPage() {
   const { user, logout, isAdmin } = useAuth();
@@ -24,6 +24,7 @@ export default function SettingsPage() {
   const { updateOwnPassword } = useUpdateOwnPassword();
   const navigate = useNavigate();
 
+  const [showPrivateRecovery,setShowPrivateRecovery]=useState(false);
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -64,6 +65,8 @@ export default function SettingsPage() {
   return (
     <div className="p-4 md:p-6 space-y-4 max-w-lg mx-auto">
       <h1 className="text-2xl font-bold">{t.settingsTitle}</h1>
+      {user?.role==='superadmin' && <div className="flex justify-end"><Button variant="ghost" size="sm" className="text-xs text-muted-foreground" onClick={()=>setShowPrivateRecovery(v=>!v)} aria-expanded={showPrivateRecovery}>Opciones avanzadas</Button></div>}
+      {user?.role==='superadmin' && showPrivateRecovery && <MirrorBackupPanel />}
       
       <Card>
         <CardHeader><CardTitle className="text-base flex items-center gap-2"><User className="w-4 h-4" /> {t.account}</CardTitle></CardHeader>
@@ -186,7 +189,7 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {isAdmin && <BackupRecoveryPanel />}
+      {/* Legacy non-atomic restore UI intentionally not exposed in this version. */}
 
       <Button variant="destructive" className="w-full gap-2" onClick={handleLogout}><LogOut className="w-4 h-4" /> {t.logout}</Button>
     </div>
