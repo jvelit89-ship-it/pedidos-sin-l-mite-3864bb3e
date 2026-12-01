@@ -15,6 +15,7 @@ import { generateSecurePassword } from '@/lib/passwordGenerator';
 import { Language, Currency, Timezone, CURRENCY_CONFIG, TIMEZONE_CONFIG } from '@/types';
 import { User, LogOut, RefreshCw, Wifi, WifiOff, Globe, Key, Eye, EyeOff, Copy, Clock } from 'lucide-react';
 import { toast } from 'sonner';
+import { BackupRecoveryPanel } from '@/components/settings/BackupRecoveryPanel';
 import { MirrorBackupPanel } from '@/components/settings/MirrorBackupPanel';
 
 export default function SettingsPage() {
@@ -67,7 +68,7 @@ export default function SettingsPage() {
     <div className="p-4 md:p-6 space-y-4 max-w-lg mx-auto">
       <h1 className="text-2xl font-bold">{t.settingsTitle}</h1>
       {canOpenPrivateRecovery && <div className="flex justify-end"><Button variant="ghost" size="sm" className="text-xs text-muted-foreground" onClick={()=>setShowPrivateRecovery(v=>!v)} aria-expanded={showPrivateRecovery}>Opciones avanzadas</Button></div>}
-      {canOpenPrivateRecovery && showPrivateRecovery && <MirrorBackupPanel />}
+      {canOpenPrivateRecovery && showPrivateRecovery && <><MirrorBackupPanel /><BackupRecoveryPanel /></>}
       
       <Card>
         <CardHeader><CardTitle className="text-base flex items-center gap-2"><User className="w-4 h-4" /> {t.account}</CardTitle></CardHeader>
