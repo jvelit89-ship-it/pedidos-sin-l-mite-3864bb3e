@@ -1,0 +1,12 @@
+[Unit]
+Description=INSANMA mirror backup worker
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+EnvironmentFile=/etc/insanma/mirror.env
+ExecStart=/usr/bin/python3 /opt/insanma/mirror_backup_worker.py
+TimeoutStartSec=30min
