@@ -1,6 +1,6 @@
 // Core data types for the order management system
 
-export type UserRole = 'superadmin' | 'admin' | 'vendedor' | 'repartidor' | 'operario';
+export type UserRole = 'superadmin' | 'admin' | 'vendedor' | 'repartidor' | 'operario' | 'calidad';
 
 export type Language = 'es' | 'en';
 export type Currency = 'PEN' | 'USD' | 'MXN';
@@ -213,6 +213,7 @@ export const STATUS_CHANGE_PERMISSIONS: Record<UserRole, OrderStatus[]> = {
   vendedor: ['pending', 'preparation', 'ready', 'backorder'],
   repartidor: ['delivery', 'delivered', 'cancelled'],
   operario: ['preparation', 'ready'],
+  calidad: [],
 };
 
 // All statuses array for admin full control (excluding transitions from delivered)
@@ -290,6 +291,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/purchases', label: 'Compras', labelEn: 'Purchases', icon: 'ShoppingBag', roles: ['admin'] },
   { path: '/suppliers', label: 'Proveedores', labelEn: 'Suppliers', icon: 'Building2', roles: ['admin'] },
   { path: '/customers', label: 'Clientes', labelEn: 'Customers', icon: 'Users', roles: ['admin', 'vendedor', 'repartidor'] },
+  { path: '/quality', label: 'Calidad y visitas', labelEn: 'Quality and visits', icon: 'ClipboardCheck', roles: ['admin', 'superadmin', 'calidad'] },
   { path: '/customers-map', label: 'Mapa Clientes', labelEn: 'Customers Map', icon: 'Map', roles: ['admin'] },
   { path: '/commissions', label: 'Comisiones', labelEn: 'Commissions', icon: 'DollarSign', roles: ['admin', 'vendedor', 'operario', 'repartidor'] },
   { path: '/vendedores', label: 'Vendedores', labelEn: 'Vendors', icon: 'UserCheck', roles: ['admin'] },
