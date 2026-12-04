@@ -53,3 +53,6 @@ verify_jwt = false
 
 [functions.issue-delivery-pin]
 verify_jwt = false
+
+[functions.hr-quality-agent]
+verify_jwt = false
