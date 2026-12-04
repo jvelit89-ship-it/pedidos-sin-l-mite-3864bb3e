@@ -2280,7 +2280,7 @@ export type Database = {
         | "delivered"
         | "cancelled"
         | "backorder"
-      user_role: "superadmin" | "admin" | "vendedor" | "repartidor" | "operario"
+      user_role: "superadmin" | "admin" | "vendedor" | "repartidor" | "operario" | "calidad"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -2419,7 +2419,7 @@ export const Constants = {
         "cancelled",
         "backorder",
       ],
-      user_role: ["superadmin", "admin", "vendedor", "repartidor", "operario"],
+      user_role: ["superadmin", "admin", "vendedor", "repartidor", "operario", "calidad"],
     },
   },
 } as const
