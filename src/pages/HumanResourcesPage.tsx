@@ -2,7 +2,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Users, Wrench, Bike, UserCheck, ClipboardCheck, Wallet, ArrowRight, ArrowLeft, RefreshCw, Plus, Pencil, LogIn, Mail, Phone, Search, Eye, EyeOff, Copy, Trash2, RotateCcw } from 'lucide-react';
+import { Users, Wrench, Bike, UserCheck, ClipboardCheck, Wallet, DollarSign, ArrowRight, ArrowLeft, RefreshCw, Plus, Pencil, LogIn, Mail, Phone, Search, Eye, EyeOff, Copy, Trash2, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -17,6 +17,7 @@ const modules=[
  {path:'/repartidores',title:'Repartidores',description:'Personal de distribución y entregas.',icon:Bike,roles:['admin']},
  {path:'/vendedores',title:'Vendedores',description:'Equipo comercial y sus cuentas de acceso.',icon:UserCheck,roles:['admin']},
  {path:'/agents',title:'Agentes de calidad',description:'Personal encargado de visitas y atención al cliente.',icon:ClipboardCheck,roles:['admin','superadmin']},
+ {path:'/commissions',title:'Comisiones',description:'Comisiones generadas por ventas, reparto y producción.',icon:DollarSign,roles:['admin']},
  {path:'/staff-payroll',title:'Personal y pagos',description:'Fichas laborales, remuneraciones y liquidaciones quincenales.',icon:Wallet,roles:['admin','superadmin']},
 ];
 type Agent={user_id:string;name:string|null;email:string|null;phone:string|null;active:boolean;access_verified_at:string|null};
