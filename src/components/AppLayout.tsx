@@ -50,6 +50,8 @@ export function AppLayout({ children }: AppLayoutProps) {
   if (!user) return null;
   if (user.role === 'calidad') return location.pathname === '/quality' ? <main className="min-h-screen bg-background pb-8">{children}</main> : <QualityRedirect />;
 
+  if ((user.role==='admin'||user.role==='superadmin')&&location.pathname==='/quality'&&new URLSearchParams(location.search).has('previewAgent')) return <main className="min-h-screen bg-background pb-8">{children}</main>;
+
   // Check if impersonating to add top padding
   const isImpersonating = sessionStorage.getItem('is_impersonating') === 'true';
 
