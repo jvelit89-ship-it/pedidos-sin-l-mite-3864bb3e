@@ -13,14 +13,14 @@ const modules=[
  {path:'/operarios',title:'Operarios',description:'Personal de producción y sus cuentas de acceso.',icon:Wrench,roles:['admin']},
  {path:'/repartidores',title:'Repartidores',description:'Personal de distribución y entregas.',icon:Bike,roles:['admin']},
  {path:'/vendedores',title:'Vendedores',description:'Equipo comercial y sus cuentas de acceso.',icon:UserCheck,roles:['admin']},
- {path:'/hr/agents',title:'Agentes de calidad',description:'Personal encargado de visitas y atención al cliente.',icon:ClipboardCheck,roles:['admin','superadmin']},
+ {path:'/agents',title:'Agentes de calidad',description:'Personal encargado de visitas y atención al cliente.',icon:ClipboardCheck,roles:['admin','superadmin']},
  {path:'/staff-payroll',title:'Personal y pagos',description:'Fichas laborales, remuneraciones y liquidaciones quincenales.',icon:Wallet,roles:['admin','superadmin']},
 ];
 type Agent={user_id:string;name:string|null;email:string|null;phone:string|null;active:boolean;access_verified_at:string|null};
 export default function HumanResourcesPage(){
  const {user}=useAuth();const location=useLocation();
  const allowed=user?.role==='admin'||user?.role==='superadmin';
- const agentsPage=location.pathname==='/hr/agents';
+ const agentsPage=location.pathname==='/agents';
  const [agents,setAgents]=useState<Agent[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(false),[revision,setRevision]=useState(0);
  useEffect(()=>{if(!allowed||!agentsPage)return;let alive=true;setLoading(true);setError('');setAgents([]);
   (async()=>{try{const {data,error}=await (supabase as any).rpc('hr_quality_agents');if(error)throw Error(error.message);if(alive)setAgents(data||[]);}catch(e){if(alive)setError((e as Error).message);}finally{if(alive)setLoading(false);}})();
