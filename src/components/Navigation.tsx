@@ -41,7 +41,7 @@ const routePreloaders: Record<string, () => Promise<unknown>> = {
   '/customers': () => import('@/pages/CustomersPage'),
   '/customers-map': () => import('@/pages/CustomersMapPage'),
   '/hr': () => import('@/pages/HumanResourcesPage'),
-  '/hr/agents': () => import('@/pages/HumanResourcesPage'),
+  '/agents': () => import('@/pages/HumanResourcesPage'),
   '/quality': () => import('@/pages/QualityPage'),
   '/staff-payroll': () => import('@/pages/StaffPayrollPage'),
   '/commissions': () => import('@/pages/CommissionsPage'),
@@ -53,7 +53,7 @@ const routePreloaders: Record<string, () => Promise<unknown>> = {
   '/manual': () => import('@/pages/ManualPage'),
 };
 
-const hrPaths=['/operarios','/repartidores','/vendedores','/hr/agents','/staff-payroll'];
+const hrPaths=['/operarios','/repartidores','/vendedores','/agents','/staff-payroll'];
 const isHrPath=(path:string)=>path==='/hr'||path.startsWith('/hr/')||hrPaths.some(p=>path===p||path.startsWith(p+'/'));
 const preloadRoute = (path: string) => {
   void routePreloaders[path]?.();
