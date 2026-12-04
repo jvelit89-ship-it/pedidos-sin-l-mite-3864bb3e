@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { NAV_ITEMS } from '@/types';
@@ -20,8 +20,9 @@ import {
   Wrench,
   DollarSign,
   BookOpen,
-  ShoppingBag, ClipboardCheck, ChevronDown, ChevronRight
+  ShoppingBag, ClipboardCheck, ChevronDown, ChevronRight, Factory, Wallet, Menu, PanelLeftClose, PanelLeftOpen, LogOut
 } from 'lucide-react';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -53,104 +54,88 @@ const routePreloaders: Record<string, () => Promise<unknown>> = {
   '/manual': () => import('@/pages/ManualPage'),
 };
 
-const hrPaths=['/operarios','/repartidores','/vendedores','/agents','/staff-payroll'];
-const isHrPath=(path:string)=>path==='/hr'||path.startsWith('/hr/')||hrPaths.some(p=>path===p||path.startsWith(p+'/'));
-const preloadRoute = (path: string) => {
-  void routePreloaders[path]?.();
-};
-
-export function BottomNavigation() {
-  const location = useLocation();
-  const { user } = useAuth();
-  const { settings } = useSettings();
-  if (!user) return null;
-  const allowedItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role) || (item.path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com'));
-  const visibleItems=allowedItems.filter(item=>!hrPaths.includes(item.path)).slice(0,5);
-  const hr=allowedItems.find(item=>item.path==='/hr');if(hr&&!visibleItems.some(item=>item.path==='/hr'))visibleItems.push(hr);
-
-  return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border md:hidden safe-area-bottom">
-      <div className="flex items-center justify-around h-16 px-2">
-        {visibleItems.map((item) => {
-          const Icon = iconMap[item.icon];
-          const isActive = item.path==='/hr'?isHrPath(location.pathname):location.pathname === item.path || location.pathname.startsWith(item.path + '/');
-          return (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              onPointerEnter={() => preloadRoute(item.path)}
-              onFocus={() => preloadRoute(item.path)}
-              onTouchStart={() => preloadRoute(item.path)}
-              className={cn('flex flex-col items-center justify-center flex-1 h-full transition-colors', isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}
-            >
-              <Icon className={cn('w-5 h-5 mb-1', isActive && 'scale-110')} />
-              <span className="text-[10px] font-medium">{item.path==='/hr'?(settings.language==='en'?'HR':'RR. HH.'):(settings.language === 'en' ? item.labelEn : item.label)}</span>
-            </NavLink>
-          );
-        })}
-      </div>
-    </nav>
-  );
+type Item = (typeof NAV_ITEMS)[number];
+const groups = [
+  {id:'commercial',label:'Comercial',en:'Commercial',icon:ShoppingCart,paths:['/orders','/customers','/customers-map']},
+  {id:'logistics',label:'Logística y distribución',en:'Logistics & distribution',icon:Truck,paths:['/deliveries','/fleet','/route']},
+  {id:'production',label:'Producción y abastecimiento',en:'Production & supplies',icon:Factory,paths:['/inventory','/purchases','/suppliers']},
+  {id:'quality',label:'Calidad y servicio',en:'Quality & service',icon:ClipboardCheck,paths:['/quality']},
+  {id:'hr',label:'Recursos Humanos',en:'Human Resources',icon:Users,paths:['/hr','/operarios','/repartidores','/vendedores','/agents','/commissions','/staff-payroll']},
+] as const;
+const matches=(current:string,path:string)=>current===path||current.startsWith(path+'/');
+const groupFor=(path:string)=>groups.find(g=>g.paths.some(p=>matches(path,p))||(g.id==='hr'&&matches(path,'/hr/agents')))?.id??null;
+const groupPaths=new Set<string>(groups.flatMap(g=>[...g.paths]));
+const preloadRoute=(path:string)=>{void routePreloaders[path]?.().catch(()=>{});};
+const itemIcon=(item:Item)=>item.path==='/staff-payroll'?Wallet:iconMap[item.icon]||Box;
+function permitted(user:NonNullable<ReturnType<typeof useAuth>['user']>){
+  return NAV_ITEMS.filter(item=>item.roles.includes(user.role)||(item.path==='/fleet'&&user.email?.toLowerCase()==='jvelit89@gmail.com'));
+}
+function MenuTree({items,language,userId,compact=false,onNavigate,onExpand}:{items:Item[];language:string;userId:string;compact?:boolean;onNavigate?:()=>void;onExpand?:()=>void}){
+  const {pathname}=useLocation();
+  const key='insanma:nav-group:'+userId;
+  const [opened,setOpened]=useState<string|null>(()=>groupFor(pathname));
+  useEffect(()=>{const active=groupFor(pathname);let saved:string|null=null;try{saved=localStorage.getItem(key);}catch{}setOpened(active??(saved&&groups.some(g=>g.id===saved)?saved:null));},[key]);
+  useEffect(()=>{setOpened(groupFor(pathname));},[pathname]);
+  function toggle(id:string){const next=opened===id?null:id;setOpened(next);try{localStorage.setItem(key,next||'');}catch{}}
+  const label=(item:Item)=>language==='en'?item.labelEn:item.label;
+  const active=(p:string)=>matches(pathname,p);
+  function link(item:Item,child=false){
+    const Icon=itemIcon(item);
+    const name=item.path==='/hr'?(language==='en'?'Overview':'Vista general'):label(item);
+    return <NavLink key={item.path} to={item.path} title={name} aria-label={name} onClick={onNavigate} onPointerEnter={()=>preloadRoute(item.path)} onFocus={()=>preloadRoute(item.path)} className={cn('flex items-center rounded-lg transition-colors',compact?'justify-center p-3':child?'gap-2 px-3 py-2 text-sm':'gap-3 px-3 py-2.5 font-medium',active(item.path)?'bg-sidebar-primary text-sidebar-primary-foreground':'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground')}><Icon className={cn('shrink-0',child?'w-4 h-4':'w-5 h-5')}/>{!compact&&<span>{name}</span>}</NavLink>;
+  }
+  const top=items.filter(i=>i.path==='/companies'||i.path==='/dashboard');
+  const bottom=items.filter(i=>!groupPaths.has(i.path)&&!top.some(t=>t.path===i.path));
+  return <>
+    {top.map(i=>link(i))}
+    {groups.map(g=>{
+      const children=g.paths.map(p=>items.find(i=>i.path===p)).filter((i):i is Item=>!!i);
+      if(!children.length)return null;
+      const selected=groupFor(pathname)===g.id,open=opened===g.id;
+      const name=language==='en'?g.en:g.label;
+      return <div key={g.id} className="space-y-1">
+        <button type="button" title={name} aria-label={name} aria-expanded={!compact&&open} onClick={()=>{if(compact){onExpand?.();setOpened(g.id);}else toggle(g.id);}} className={cn('w-full flex items-center rounded-lg text-left transition-colors',compact?'justify-center p-3':'gap-3 px-3 py-2.5',selected?'bg-sidebar-accent text-sidebar-accent-foreground':'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground')}><g.icon className="w-5 h-5 shrink-0"/>{!compact&&<><span className="flex-1 min-w-0 font-medium leading-tight">{name}</span>{open?<ChevronDown className="w-4 h-4 shrink-0"/>:<ChevronRight className="w-4 h-4 shrink-0"/>}</>}</button>
+        {!compact&&open&&<div className="ml-5 pl-2 border-l border-sidebar-border space-y-1">{children.map(i=>link(i,true))}</div>}
+      </div>;
+    })}
+    {!!bottom.length&&<div className="border-t border-sidebar-border my-2 pt-2 space-y-1">{bottom.map(i=>link(i))}</div>}
+  </>;
 }
 
-export function DesktopSidebar() {
-  const location = useLocation();
-  const { user, logout } = useAuth();
-  const [hrExpanded,setHrExpanded]=useState<boolean|null>(null);
-  const { settings } = useSettings();
-  if (!user) return null;
-  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role) || (item.path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com'));
+export function BottomNavigation(){
+  const location=useLocation();
+  const {user,logout}=useAuth();
+  const {settings}=useSettings();
+  const [open,setOpen]=useState(false);
+  if(!user)return null;
+  const items=permitted(user);
+  const quick=items.filter(i=>i.path!=='/hr').slice(0,4);
+  const en=settings.language==='en';
+  return <nav className="fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border md:hidden safe-area-bottom">
+    <div className="flex items-center justify-around h-16 px-2">
+      {quick.map(item=>{const Icon=itemIcon(item),active=matches(location.pathname,item.path);return <NavLink key={item.path} to={item.path} onTouchStart={()=>preloadRoute(item.path)} onFocus={()=>preloadRoute(item.path)} className={cn('flex flex-col items-center justify-center flex-1 min-w-0 h-full transition-colors',active?'text-primary':'text-muted-foreground hover:text-foreground')}><Icon className="w-5 h-5 mb-1"/><span className="text-[10px] font-medium truncate max-w-full">{en?item.labelEn:item.label}</span></NavLink>;})}
+      <button type="button" aria-label={en?'All modules':'Todos los módulos'} aria-expanded={open} onClick={()=>setOpen(true)} className={cn('flex flex-col items-center justify-center flex-1 h-full',open||!quick.some(i=>matches(location.pathname,i.path))?'text-primary':'text-muted-foreground')}><Menu className="w-5 h-5 mb-1"/><span className="text-[10px] font-medium">{en?'Menu':'Menú'}</span></button>
+    </div>
+    <Sheet open={open} onOpenChange={setOpen}><SheetContent side="left" className="p-0 w-[85%] max-w-sm flex flex-col bg-sidebar text-sidebar-foreground"><div className="px-4 py-5 border-b border-sidebar-border"><SheetTitle className="text-sidebar-foreground">{en?'All modules':'Módulos INSANMA'}</SheetTitle><SheetDescription className="text-sidebar-foreground/70">{en?'Choose your work area':'Selecciona tu área de trabajo'}</SheetDescription></div><div className="flex-1 overflow-y-auto px-3 py-3 space-y-1"><MenuTree items={items} language={settings.language} userId={user.id} onNavigate={()=>setOpen(false)}/></div><div className="p-3 border-t border-sidebar-border"><button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 w-full hover:bg-sidebar-accent" onClick={()=>{setOpen(false);logout();}}><LogOut className="w-4 h-4"/>{en?'Logout':'Cerrar sesión'}</button></div></SheetContent></Sheet>
+  </nav>;
+}
 
-  // Check if impersonating to add top padding
-  const isImpersonating = sessionStorage.getItem('is_impersonating') === 'true';
-
-  return (
-    <aside className={`hidden md:flex flex-col w-64 h-screen bg-sidebar text-sidebar-foreground fixed left-0 top-0 ${isImpersonating ? 'pt-10' : ''}`}>
-      <div className="px-4 py-4 border-b border-sidebar-border">
-        <div className="bg-white rounded-xl px-3 py-2 flex items-center justify-center shadow-sm">
-          <img
-            src="/logo-empresa.jpg"
-            alt="Santa María - Industrias Nacionales"
-            className="w-full max-w-[200px] h-auto object-contain"
-          />
-        </div>
-      </div>
-      <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-        {visibleItems.filter(item=>!hrPaths.includes(item.path)).map((item) => {
-          if(item.path==='/hr'){
-            const open=hrExpanded??isHrPath(location.pathname);
-            return <div key='/hr' className='space-y-1'><div className={cn('flex items-center rounded-lg',isHrPath(location.pathname)?'bg-sidebar-accent':'hover:bg-sidebar-accent')}><NavLink to='/hr' onFocus={()=>preloadRoute('/hr')} className='flex flex-1 items-center gap-3 px-3 py-2.5 min-w-0'><Users className='w-5 h-5 shrink-0'/><span className='font-medium'>{settings.language==='en'?'Human Resources':'Recursos Humanos'}</span></NavLink><button type='button' aria-label={open?'Ocultar submódulos':'Mostrar submódulos'} aria-expanded={open} onClick={()=>setHrExpanded(!open)} className='p-2'>{open?<ChevronDown className='w-4 h-4'/>:<ChevronRight className='w-4 h-4'/>}</button></div>{open&&<div className='ml-4 pl-2 border-l border-sidebar-border space-y-1'>{hrPaths.map(path=>visibleItems.find(i=>i.path===path)).filter((i):i is (typeof visibleItems)[number]=>!!i).map(child=>{const Icon=iconMap[child.icon],active=location.pathname===child.path||location.pathname.startsWith(child.path+'/');return <NavLink key={child.path} to={child.path} onFocus={()=>preloadRoute(child.path)} onPointerEnter={()=>preloadRoute(child.path)} className={cn('flex items-center gap-2 rounded-lg px-2 py-2 text-sm',active?'bg-sidebar-primary text-sidebar-primary-foreground':'hover:bg-sidebar-accent')}><Icon className='w-4 h-4 shrink-0'/>{settings.language==='en'?child.labelEn:child.label}</NavLink>;})}</div>}</div>;
-          }
-          const Icon = iconMap[item.icon];
-          const isActive = item.path==='/hr'?isHrPath(location.pathname):location.pathname === item.path || location.pathname.startsWith(item.path + '/');
-          return (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              onPointerEnter={() => preloadRoute(item.path)}
-              onFocus={() => preloadRoute(item.path)}
-              className={cn('flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all', isActive ? 'bg-sidebar-primary text-sidebar-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground')}
-            >
-              <Icon className="w-5 h-5" />
-              <span className="font-medium">{settings.language === 'en' ? item.labelEn : item.label}</span>
-            </NavLink>
-          );
-        })}
-      </nav>
-      <div className="p-4 border-t border-sidebar-border">
-        <div className="flex items-center gap-3 mb-3">
-          <div className="w-9 h-9 rounded-full bg-sidebar-accent flex items-center justify-center">
-            <span className="text-sm font-semibold text-sidebar-accent-foreground">{user.name.charAt(0)}</span>
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-sidebar-primary-foreground truncate">{user.name}</p>
-            <p className="text-xs text-sidebar-foreground/60 capitalize">{user.role}</p>
-          </div>
-        </div>
-        <button onClick={logout} className="w-full px-3 py-2 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground rounded-lg transition-colors text-left">
-          {settings.language === 'en' ? 'Logout' : 'Cerrar Sesión'}
-        </button>
-      </div>
-    </aside>
-  );
+export function DesktopSidebar({collapsed=false,onToggle}:{collapsed?:boolean;onToggle?:()=>void}){
+  const {user,logout}=useAuth();
+  const {settings}=useSettings();
+  if(!user)return null;
+  const visibleItems=permitted(user);
+  const isImpersonating=sessionStorage.getItem('is_impersonating')==='true';
+  const en=settings.language==='en';
+  return <aside className={cn('hidden md:flex flex-col h-screen bg-sidebar text-sidebar-foreground fixed left-0 top-0 transition-[width] duration-200',collapsed?'w-16':'w-64',isImpersonating?'pt-10':'')}>
+    <div className={cn('border-b border-sidebar-border',collapsed?'p-2':'px-4 py-4')}>
+      {!collapsed&&<div className="bg-white rounded-xl px-3 py-2 flex items-center justify-center shadow-sm"><img src="/logo-empresa.jpg" alt="Santa María - Industrias Nacionales" className="w-full max-w-[200px] h-auto object-contain"/></div>}
+      <button type="button" onClick={onToggle} title={collapsed?(en?'Expand menu':'Expandir menú'):(en?'Collapse menu':'Contraer menú')} aria-label={collapsed?'Expandir menú':'Contraer menú'} className={cn('flex items-center justify-center rounded-md hover:bg-sidebar-accent p-2',collapsed?'w-full':'ml-auto mt-2')}>{collapsed?<PanelLeftOpen className="w-5 h-5"/>:<PanelLeftClose className="w-5 h-5"/>}</button>
+    </div>
+    <nav className={cn('flex-1 py-3 space-y-1 overflow-y-auto',collapsed?'px-2':'px-3')}><MenuTree items={visibleItems} language={settings.language} userId={user.id} compact={collapsed} onExpand={onToggle}/></nav>
+    <div className={cn('border-t border-sidebar-border',collapsed?'p-2':'p-4')}>
+      {!collapsed&&<div className="flex items-center gap-3 mb-3"><div className="w-9 h-9 rounded-full bg-sidebar-accent flex items-center justify-center shrink-0"><span className="text-sm font-semibold text-sidebar-accent-foreground">{user.name.charAt(0)}</span></div><div className="flex-1 min-w-0"><p className="text-sm font-medium truncate">{user.name}</p><p className="text-xs text-sidebar-foreground/60 capitalize">{user.role}</p></div></div>}
+      <button type="button" onClick={logout} title={en?'Logout':'Cerrar sesión'} aria-label={en?'Logout':'Cerrar sesión'} className={cn('w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-sidebar-accent rounded-lg',collapsed?'justify-center':'')}><LogOut className="w-4 h-4 shrink-0"/>{!collapsed&&(en?'Logout':'Cerrar Sesión')}</button>
+    </div>
+  </aside>;
 }
