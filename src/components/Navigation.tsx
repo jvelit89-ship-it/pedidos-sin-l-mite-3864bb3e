@@ -73,10 +73,37 @@ function permitted(user:NonNullable<ReturnType<typeof useAuth>['user']>){
 function MenuTree({items,language,userId,compact=false,onNavigate,onExpand}:{items:Item[];language:string;userId:string;compact?:boolean;onNavigate?:()=>void;onExpand?:()=>void}){
   const {pathname}=useLocation();
   const key='insanma:nav-group:'+userId;
-  const [opened,setOpened]=useState<string|null>(()=>{const active=groupFor(pathname);if(active)return active;try{const saved=localStorage.getItem(key);return groups.some(g=>g.id===saved)?saved:null;}catch{return null;}});
-  useEffect(()=>{const active=groupFor(pathname);let saved:string|null=null;try{saved=localStorage.getItem(key);}catch{}setOpened(active??(saved&&groups.some(g=>g.id===saved)?saved:null));},[key]);
-  useEffect(()=>{const active=groupFor(pathname);if(active){setOpened(active);try{localStorage.setItem(key,active);}catch{}}},[pathname,key]);
-  function toggle(id:string){const next=opened===id?null:id;setOpened(next);try{localStorage.setItem(key,next||'');}catch{}}
+  // Keep each group independent. A deliberately collapsed group stays closed
+  // even when navigating to one of its routes or refreshing the page.
+  function readOpened():string[]{
+    try{
+      const raw=localStorage.getItem(key);
+      if(raw!==null){
+        try{const parsed=JSON.parse(raw);if(Array.isArray(parsed))return parsed.filter((id):id is string=>typeof id==='string'&&groups.some(g=>g.id===id));}catch{}
+        // Migrate the earlier single-group preference, including an empty one.
+        return groups.some(g=>g.id===raw)?[raw]:[];
+      }
+    }catch{}
+    const active=groupFor(pathname);return active?[active]:[];
+  }
+  const [opened,setOpened]=useState<string[]>(readOpened);
+  useEffect(()=>{
+    setOpened(readOpened());
+    const sync=(event:Event)=>{
+      const detail=(event as CustomEvent<{key:string;opened:string[]}>).detail;
+      if(detail?.key===key)setOpened(detail.opened);
+    };
+    const storage=(event:StorageEvent)=>{if(event.key===key)setOpened(readOpened());};
+    window.addEventListener('insanma:nav-groups-change',sync);
+    window.addEventListener('storage',storage);
+    return()=>{window.removeEventListener('insanma:nav-groups-change',sync);window.removeEventListener('storage',storage);};
+  },[key]);
+  function changeGroup(id:string,forceOpen=false){
+    const next=opened.includes(id)?(forceOpen?opened:opened.filter(g=>g!==id)):[...opened,id];
+    setOpened(next);
+    try{localStorage.setItem(key,JSON.stringify(next));}catch{}
+    window.dispatchEvent(new CustomEvent('insanma:nav-groups-change',{detail:{key,opened:next}}));
+  }
   const label=(item:Item)=>language==='en'?item.labelEn:item.label;
   const active=(p:string)=>matches(pathname,p);
   function link(item:Item,child=false){
@@ -91,10 +118,10 @@ function MenuTree({items,language,userId,compact=false,onNavigate,onExpand}:{ite
     {groups.map(g=>{
       const children=g.paths.map(p=>items.find(i=>i.path===p)).filter((i):i is Item=>!!i);
       if(!children.length)return null;
-      const selected=groupFor(pathname)===g.id,open=opened===g.id;
+      const selected=groupFor(pathname)===g.id,open=opened.includes(g.id);
       const name=language==='en'?g.en:g.label;
       return <div key={g.id} className="space-y-1">
-        <button type="button" title={name} aria-label={name} aria-expanded={!compact&&open} onClick={()=>{if(compact){onExpand?.();setOpened(g.id);try{localStorage.setItem(key,g.id);}catch{}}else toggle(g.id);}} className={cn('w-full flex items-center rounded-lg text-left transition-colors',compact?'justify-center p-3':'gap-3 px-3 py-2.5',selected?'bg-sidebar-accent text-sidebar-accent-foreground':'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground')}><g.icon className="w-5 h-5 shrink-0 text-[#1784AD]"/>{!compact&&<><span className="flex-1 min-w-0 font-medium leading-tight">{name}</span>{open?<ChevronDown className="w-4 h-4 shrink-0 text-[#1784AD]"/>:<ChevronRight className="w-4 h-4 shrink-0 text-[#1784AD]"/>}</>}</button>
+        <button type="button" title={name} aria-label={name} aria-expanded={!compact&&open} onClick={()=>{if(compact){onExpand?.();changeGroup(g.id,true);}else changeGroup(g.id);}} className={cn('w-full flex items-center rounded-lg text-left transition-colors',compact?'justify-center p-3':'gap-3 px-3 py-2.5',selected?'bg-sidebar-accent text-sidebar-accent-foreground':'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground')}><g.icon className="w-5 h-5 shrink-0 text-[#1784AD]"/>{!compact&&<><span className="flex-1 min-w-0 font-medium leading-tight">{name}</span>{open?<ChevronDown className="w-4 h-4 shrink-0 text-[#1784AD]"/>:<ChevronRight className="w-4 h-4 shrink-0 text-[#1784AD]"/>}</>}</button>
         {!compact&&open&&<div className="ml-5 pl-2 border-l border-sidebar-border space-y-1">{children.map(i=>link(i,true))}</div>}
       </div>;
     })}
