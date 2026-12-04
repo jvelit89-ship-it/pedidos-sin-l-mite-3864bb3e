@@ -31,6 +31,7 @@ const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   '/inventory': ['admin', 'vendedor', 'operario'],
   '/customers': ['admin', 'vendedor', 'repartidor'],
   '/customers-map': ['admin'],
+  '/quality': ['admin', 'superadmin', 'calidad'],
   '/staff-payroll': ['admin', 'superadmin'],
   '/commissions': ['admin', 'vendedor', 'operario', 'repartidor'],
   '/vendedores': ['admin'],
@@ -266,6 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const canAccessRoute = useCallback(
     (path: string): boolean => {
       if (!user) return false;
+      if (user.role === 'calidad') return path === '/quality';
       if (path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com') return true;
       
       // Find matching route pattern
@@ -319,6 +321,8 @@ export function useAuth() {
 
 export function getDefaultRoute(role: UserRole): string {
   switch (role) {
+    case 'calidad':
+      return '/quality';
     case 'superadmin':
       return '/companies';
     case 'admin':
