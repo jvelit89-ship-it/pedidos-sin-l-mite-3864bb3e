@@ -1,4 +1,4 @@
-import { lazy, ReactNode, Suspense, useEffect } from 'react';
+import { lazy, ReactNode, Suspense, useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { OfflineBanner } from '@/components/SyncIndicator';
@@ -32,6 +32,10 @@ export function AppLayout({ children }: AppLayoutProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, isLoading, isAuthenticated } = useAuth();
+  const [collapsed,setCollapsed]=useState(false);
+  const sidebarKey='insanma:sidebar-collapsed:'+user?.id;
+  useEffect(()=>{try{setCollapsed(localStorage.getItem(sidebarKey)==='true');}catch{setCollapsed(false);}},[sidebarKey]);
+  function toggleSidebar(){const next=!collapsed;setCollapsed(next);try{localStorage.setItem(sidebarKey,String(next));}catch{}}
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -74,9 +78,9 @@ export function AppLayout({ children }: AppLayoutProps) {
         </Suspense>
       )}
       <Suspense fallback={null}>
-        <DesktopSidebar />
+        <DesktopSidebar collapsed={collapsed} onToggle={toggleSidebar} />
       </Suspense>
-      <main className="md:ml-64 pb-safe md:pb-0">
+      <main className={`pb-safe md:pb-0 transition-[margin] duration-200 ${collapsed?'md:ml-16':'md:ml-64'}`}>
         <div className="min-h-screen pb-8">
           {children}
         </div>
