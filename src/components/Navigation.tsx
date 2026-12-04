@@ -19,12 +19,12 @@ import {
   Wrench,
   DollarSign,
   BookOpen,
-  ShoppingBag
+  ShoppingBag, ClipboardCheck
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
-  LayoutDashboard, ShoppingCart, Truck, Package, Box, Users, UserCheck, Bike, Settings, Building2, Map, Route, FileText, Wrench, DollarSign, BookOpen, ShoppingBag,
+  LayoutDashboard, ShoppingCart, Truck, Package, Box, Users, UserCheck, Bike, Settings, Building2, Map, Route, FileText, Wrench, DollarSign, BookOpen, ShoppingBag, ClipboardCheck,
 };
 
 const routePreloaders: Record<string, () => Promise<unknown>> = {
@@ -39,6 +39,7 @@ const routePreloaders: Record<string, () => Promise<unknown>> = {
   '/suppliers': () => import('@/pages/SuppliersPage'),
   '/customers': () => import('@/pages/CustomersPage'),
   '/customers-map': () => import('@/pages/CustomersMapPage'),
+  '/quality': () => import('@/pages/QualityPage'),
   '/staff-payroll': () => import('@/pages/StaffPayrollPage'),
   '/commissions': () => import('@/pages/CommissionsPage'),
   '/vendedores': () => import('@/pages/VendedoresPage'),
