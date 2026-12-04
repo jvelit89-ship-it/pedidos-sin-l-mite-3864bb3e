@@ -1,5 +1,5 @@
 import { lazy, ReactNode, Suspense, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { OfflineBanner } from '@/components/SyncIndicator';
 import { AppFooter } from '@/components/AppFooter';
@@ -26,8 +26,11 @@ interface AppLayoutProps {
   children: ReactNode;
 }
 
+function QualityRedirect(){const navigate=useNavigate();useEffect(()=>{navigate('/quality',{replace:true});},[navigate]);return null;}
+
 export function AppLayout({ children }: AppLayoutProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, isLoading, isAuthenticated } = useAuth();
 
   useEffect(() => {
@@ -45,6 +48,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   }
 
   if (!user) return null;
+  if (user.role === 'calidad') return location.pathname === '/quality' ? <main className="min-h-screen bg-background pb-8">{children}</main> : <QualityRedirect />;
 
   // Check if impersonating to add top padding
   const isImpersonating = sessionStorage.getItem('is_impersonating') === 'true';
