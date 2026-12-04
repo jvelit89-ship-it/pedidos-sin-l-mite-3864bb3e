@@ -20,16 +20,21 @@ Deno.serve(async req=>{
   const b=await req.json();
   if(b.action!=='create'&&b.action!=='password')return reply({error:'Acción inválida'},400);
   const password=typeof b.password==='string'?b.password:'';
-  if(password.length<12||password.length>128)return reply({error:'La contraseña debe tener entre 12 y 128 caracteres'},400);
+  if(password.length<12||new TextEncoder().encode(password).length>72)return reply({error:'La contraseña debe tener al menos 12 caracteres y no superar 72 bytes'},400);
   let id:string|undefined, email:string|undefined, checkAccess=true;
-  const testPassword=crypto.randomUUID()+crypto.randomUUID()+'Aa1!';
+  const testPassword=crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')+'Aa1!';
   if(b.action==='create'){
    const name=typeof b.name==='string'?b.name.trim():'',phone=typeof b.phone==='string'?b.phone.trim():'';
    email=typeof b.email==='string'?b.email.trim().toLowerCase():'';
    if(!name||name.length>200||phone.length>40||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return reply({error:'Completa nombre, correo y teléfono válidos'},400);
    // Auth trigger creates a single scoped, initially inactive quality profile.
    const created=await admin.auth.admin.createUser({email,password:testPassword,email_confirm:true,role:'quality_field',app_metadata:{quality_agent:true,quality_company_id:company},user_metadata:{name,phone}} as any);
-   if(created.error||!created.data.user)return reply({error:'No se pudo crear la cuenta. Verifica que el correo no esté registrado.'},409);
+   if(created.error||!created.data.user){
+    const code=created.error?.code||'unknown';
+    console.error('Quality account creation failed:',code,created.error?.status);
+    if(['email_exists','user_already_exists'].includes(code))return reply({error:'El correo ya está registrado. Usa otro correo o revisa el directorio.'},409);
+    return reply({error:'El servidor no pudo crear la cuenta ('+code+'). No se ha habilitado el acceso.'},502);
+   }
    id=created.data.user.id;
   }else{
    if(!uuid(b.agentId))return reply({error:'Agente inválido'},400);
