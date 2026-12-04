@@ -32,6 +32,7 @@ const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   '/customers': ['admin', 'vendedor', 'repartidor'],
   '/customers-map': ['admin'],
   '/hr': ['admin', 'superadmin'],
+  '/agents': ['admin', 'superadmin'],
   '/quality': ['admin', 'superadmin', 'calidad'],
   '/staff-payroll': ['admin', 'superadmin'],
   '/commissions': ['admin', 'vendedor', 'operario', 'repartidor'],
