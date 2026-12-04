@@ -28,7 +28,7 @@ export default function HumanResourcesPage(){
  const [modal,setModal]=useState<'create'|'edit'|'password'|null>(null),[target,setTarget]=useState<Agent|null>(null),[name,setName]=useState(''),[email,setEmail]=useState(''),[phone,setPhone]=useState(''),[password,setPassword]=useState(''),[busy,setBusy]=useState(false),[formError,setFormError]=useState('');
  function open(mode:'create'|'edit'|'password',a?:Agent){setTarget(a||null);setName(a?.name||'');setEmail(a?.email||'');setPhone(a?.phone||'');setPassword('');setFormError('');setModal(mode);}
  async function submit(){
-  if(busy)return;setBusy(true);setFormError('');
+  if(busy)return;if(modal!=='edit'&&(password.length<12||new TextEncoder().encode(password).length>72)){setFormError('La contraseña debe tener al menos 12 caracteres y no superar 72 bytes.');return;}setBusy(true);setFormError('');
   try{
    if(modal==='edit'&&target){const {error}=await (supabase as any).rpc('hr_quality_agent_update',{p_agent:target.user_id,p_name:name,p_phone:phone,p_active:target.active});if(error)throw Error(error.message);}
    else{
@@ -56,7 +56,7 @@ export default function HumanResourcesPage(){
   <Dialog open={!!modal} onOpenChange={v=>{if(!v&&!busy){setModal(null);setPassword('');}}}><DialogContent><DialogHeader><DialogTitle>{modal==='create'?'Nuevo agente de calidad':modal==='edit'?'Editar agente':'Cambiar contraseña'}</DialogTitle><DialogDescription>{modal==='create'?'Se creará un usuario exclusivo del módulo Calidad y visitas. El acceso se comprueba antes de habilitarlo.':modal==='password'?'Establece una nueva contraseña de acceso. Si la cuenta está pendiente, se verificará nuevamente.':'Actualiza los datos del agente.'}</DialogDescription></DialogHeader>
   <form className="space-y-3" onSubmit={e=>{e.preventDefault();void submit();}}>
    {modal!=='password'&&<><Label>Nombre completo</Label><Input required maxLength={200} value={name} onChange={e=>setName(e.target.value)} disabled={busy}/><Label>Correo electrónico</Label><Input type="email" required maxLength={254} disabled={busy||modal==='edit'} value={email} onChange={e=>setEmail(e.target.value)}/><Label>Teléfono</Label><Input maxLength={40} value={phone} onChange={e=>setPhone(e.target.value)} disabled={busy}/></>}
-   {modal!=='edit'&&<><Label>Contraseña de acceso (mínimo 12 caracteres)</Label><Input type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={password} onChange={e=>setPassword(e.target.value)} disabled={busy}/></>}
+   {modal!=='edit'&&<><Label>Contraseña de acceso (12 a 72 caracteres ASCII)</Label><Input type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} disabled={busy}/></>}
    <div className="rounded-md border p-2 text-sm flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-primary"/> Privilegio exclusivo: Calidad</div>
    {formError&&<p role="alert" className="text-sm text-destructive">{formError}</p>}
    <Button type="submit" disabled={busy} className="w-full">{busy?'Procesando y verificando…':modal==='create'?'Crear agente':modal==='password'?'Guardar contraseña':'Guardar cambios'}</Button>
