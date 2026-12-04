@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { NAV_ITEMS } from '@/types';
@@ -19,7 +20,7 @@ import {
   Wrench,
   DollarSign,
   BookOpen,
-  ShoppingBag, ClipboardCheck
+  ShoppingBag, ClipboardCheck, ChevronDown, ChevronRight
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -39,6 +40,8 @@ const routePreloaders: Record<string, () => Promise<unknown>> = {
   '/suppliers': () => import('@/pages/SuppliersPage'),
   '/customers': () => import('@/pages/CustomersPage'),
   '/customers-map': () => import('@/pages/CustomersMapPage'),
+  '/hr': () => import('@/pages/HumanResourcesPage'),
+  '/hr/agents': () => import('@/pages/HumanResourcesPage'),
   '/quality': () => import('@/pages/QualityPage'),
   '/staff-payroll': () => import('@/pages/StaffPayrollPage'),
   '/commissions': () => import('@/pages/CommissionsPage'),
@@ -50,6 +53,8 @@ const routePreloaders: Record<string, () => Promise<unknown>> = {
   '/manual': () => import('@/pages/ManualPage'),
 };
 
+const hrPaths=['/operarios','/repartidores','/vendedores','/hr/agents','/staff-payroll'];
+const isHrPath=(path:string)=>path==='/hr'||path.startsWith('/hr/')||hrPaths.some(p=>path===p||path.startsWith(p+'/'));
 const preloadRoute = (path: string) => {
   void routePreloaders[path]?.();
 };
@@ -59,14 +64,16 @@ export function BottomNavigation() {
   const { user } = useAuth();
   const { settings } = useSettings();
   if (!user) return null;
-  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role) || (item.path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com')).slice(0, 5);
+  const allowedItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role) || (item.path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com'));
+  const visibleItems=allowedItems.filter(item=>!hrPaths.includes(item.path)).slice(0,5);
+  const hr=allowedItems.find(item=>item.path==='/hr');if(hr&&!visibleItems.some(item=>item.path==='/hr'))visibleItems.push(hr);
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border md:hidden safe-area-bottom">
       <div className="flex items-center justify-around h-16 px-2">
         {visibleItems.map((item) => {
           const Icon = iconMap[item.icon];
-          const isActive = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
+          const isActive = item.path==='/hr'?isHrPath(location.pathname):location.pathname === item.path || location.pathname.startsWith(item.path + '/');
           return (
             <NavLink
               key={item.path}
@@ -77,7 +84,7 @@ export function BottomNavigation() {
               className={cn('flex flex-col items-center justify-center flex-1 h-full transition-colors', isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}
             >
               <Icon className={cn('w-5 h-5 mb-1', isActive && 'scale-110')} />
-              <span className="text-[10px] font-medium">{settings.language === 'en' ? item.labelEn : item.label}</span>
+              <span className="text-[10px] font-medium">{item.path==='/hr'?(settings.language==='en'?'HR':'RR. HH.'):(settings.language === 'en' ? item.labelEn : item.label)}</span>
             </NavLink>
           );
         })}
@@ -89,6 +96,7 @@ export function BottomNavigation() {
 export function DesktopSidebar() {
   const location = useLocation();
   const { user, logout } = useAuth();
+  const [hrExpanded,setHrExpanded]=useState(false);
   const { settings } = useSettings();
   if (!user) return null;
   const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role) || (item.path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com'));
@@ -108,9 +116,13 @@ export function DesktopSidebar() {
         </div>
       </div>
       <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-        {visibleItems.map((item) => {
+        {visibleItems.filter(item=>!hrPaths.includes(item.path)).map((item) => {
+          if(item.path==='/hr'){
+            const open=hrExpanded||isHrPath(location.pathname);
+            return <div key='/hr' className='space-y-1'><div className={cn('flex items-center rounded-lg',isHrPath(location.pathname)?'bg-sidebar-accent':'hover:bg-sidebar-accent')}><NavLink to='/hr' onFocus={()=>preloadRoute('/hr')} className='flex flex-1 items-center gap-3 px-3 py-2.5 min-w-0'><Users className='w-5 h-5 shrink-0'/><span className='font-medium'>{settings.language==='en'?'Human Resources':'Recursos Humanos'}</span></NavLink><button type='button' aria-label={open?'Ocultar submódulos':'Mostrar submódulos'} aria-expanded={open} onClick={()=>setHrExpanded(v=>!v)} className='p-2'>{open?<ChevronDown className='w-4 h-4'/>:<ChevronRight className='w-4 h-4'/>}</button></div>{open&&<div className='ml-4 pl-2 border-l border-sidebar-border space-y-1'>{hrPaths.map(path=>visibleItems.find(i=>i.path===path)).filter((i):i is (typeof visibleItems)[number]=>!!i).map(child=>{const Icon=iconMap[child.icon],active=location.pathname===child.path||location.pathname.startsWith(child.path+'/');return <NavLink key={child.path} to={child.path} onFocus={()=>preloadRoute(child.path)} onPointerEnter={()=>preloadRoute(child.path)} className={cn('flex items-center gap-2 rounded-lg px-2 py-2 text-sm',active?'bg-sidebar-primary text-sidebar-primary-foreground':'hover:bg-sidebar-accent')}><Icon className='w-4 h-4 shrink-0'/>{settings.language==='en'?child.labelEn:child.label}</NavLink>;})}</div>}</div>;
+          }
           const Icon = iconMap[item.icon];
-          const isActive = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
+          const isActive = item.path==='/hr'?isHrPath(location.pathname):location.pathname === item.path || location.pathname.startsWith(item.path + '/');
           return (
             <NavLink
               key={item.path}
