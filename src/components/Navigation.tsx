@@ -73,9 +73,9 @@ function permitted(user:NonNullable<ReturnType<typeof useAuth>['user']>){
 function MenuTree({items,language,userId,compact=false,onNavigate,onExpand}:{items:Item[];language:string;userId:string;compact?:boolean;onNavigate?:()=>void;onExpand?:()=>void}){
   const {pathname}=useLocation();
   const key='insanma:nav-group:'+userId;
-  const [opened,setOpened]=useState<string|null>(()=>groupFor(pathname));
+  const [opened,setOpened]=useState<string|null>(()=>{const active=groupFor(pathname);if(active)return active;try{const saved=localStorage.getItem(key);return groups.some(g=>g.id===saved)?saved:null;}catch{return null;}});
   useEffect(()=>{const active=groupFor(pathname);let saved:string|null=null;try{saved=localStorage.getItem(key);}catch{}setOpened(active??(saved&&groups.some(g=>g.id===saved)?saved:null));},[key]);
-  useEffect(()=>{setOpened(groupFor(pathname));},[pathname]);
+  useEffect(()=>{const active=groupFor(pathname);if(active){setOpened(active);try{localStorage.setItem(key,active);}catch{}}},[pathname,key]);
   function toggle(id:string){const next=opened===id?null:id;setOpened(next);try{localStorage.setItem(key,next||'');}catch{}}
   const label=(item:Item)=>language==='en'?item.labelEn:item.label;
   const active=(p:string)=>matches(pathname,p);
@@ -94,7 +94,7 @@ function MenuTree({items,language,userId,compact=false,onNavigate,onExpand}:{ite
       const selected=groupFor(pathname)===g.id,open=opened===g.id;
       const name=language==='en'?g.en:g.label;
       return <div key={g.id} className="space-y-1">
-        <button type="button" title={name} aria-label={name} aria-expanded={!compact&&open} onClick={()=>{if(compact){onExpand?.();setOpened(g.id);}else toggle(g.id);}} className={cn('w-full flex items-center rounded-lg text-left transition-colors',compact?'justify-center p-3':'gap-3 px-3 py-2.5',selected?'bg-sidebar-accent text-sidebar-accent-foreground':'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground')}><g.icon className="w-5 h-5 shrink-0"/>{!compact&&<><span className="flex-1 min-w-0 font-medium leading-tight">{name}</span>{open?<ChevronDown className="w-4 h-4 shrink-0"/>:<ChevronRight className="w-4 h-4 shrink-0"/>}</>}</button>
+        <button type="button" title={name} aria-label={name} aria-expanded={!compact&&open} onClick={()=>{if(compact){onExpand?.();setOpened(g.id);try{localStorage.setItem(key,g.id);}catch{}}else toggle(g.id);}} className={cn('w-full flex items-center rounded-lg text-left transition-colors',compact?'justify-center p-3':'gap-3 px-3 py-2.5',selected?'bg-sidebar-accent text-sidebar-accent-foreground':'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground')}><g.icon className="w-5 h-5 shrink-0"/>{!compact&&<><span className="flex-1 min-w-0 font-medium leading-tight">{name}</span>{open?<ChevronDown className="w-4 h-4 shrink-0"/>:<ChevronRight className="w-4 h-4 shrink-0"/>}</>}</button>
         {!compact&&open&&<div className="ml-5 pl-2 border-l border-sidebar-border space-y-1">{children.map(i=>link(i,true))}</div>}
       </div>;
     })}
