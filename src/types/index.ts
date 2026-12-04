@@ -298,7 +298,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/vendedores', label: 'Vendedores', labelEn: 'Vendors', icon: 'UserCheck', roles: ['admin'] },
   { path: '/repartidores', label: 'Repartidores', labelEn: 'Drivers', icon: 'Bike', roles: ['admin'] },
   { path: '/operarios', label: 'Operarios', labelEn: 'Operators', icon: 'Wrench', roles: ['admin'] },
-  { path: '/hr/agents', label: 'Agentes de calidad', labelEn: 'Quality agents', icon: 'ClipboardCheck', roles: ['admin', 'superadmin'] },
+  { path: '/agents', label: 'Agentes de calidad', labelEn: 'Quality agents', icon: 'ClipboardCheck', roles: ['admin', 'superadmin'] },
   { path: '/staff-payroll', label: 'Personal y pagos', labelEn: 'Staff and payments', icon: 'Users', roles: ['admin', 'superadmin'] },
   { path: '/logs', label: 'Registros', labelEn: 'Audit Logs', icon: 'FileText', roles: ['admin'] },
   { path: '/settings', label: 'Ajustes', labelEn: 'Settings', icon: 'Settings', roles: ['superadmin', 'admin', 'vendedor', 'repartidor', 'operario'] },
