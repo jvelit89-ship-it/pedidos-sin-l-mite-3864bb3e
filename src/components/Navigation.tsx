@@ -96,7 +96,7 @@ export function BottomNavigation() {
 export function DesktopSidebar() {
   const location = useLocation();
   const { user, logout } = useAuth();
-  const [hrExpanded,setHrExpanded]=useState(false);
+  const [hrExpanded,setHrExpanded]=useState<boolean|null>(null);
   const { settings } = useSettings();
   if (!user) return null;
   const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role) || (item.path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com'));
@@ -118,8 +118,8 @@ export function DesktopSidebar() {
       <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
         {visibleItems.filter(item=>!hrPaths.includes(item.path)).map((item) => {
           if(item.path==='/hr'){
-            const open=hrExpanded||isHrPath(location.pathname);
-            return <div key='/hr' className='space-y-1'><div className={cn('flex items-center rounded-lg',isHrPath(location.pathname)?'bg-sidebar-accent':'hover:bg-sidebar-accent')}><NavLink to='/hr' onFocus={()=>preloadRoute('/hr')} className='flex flex-1 items-center gap-3 px-3 py-2.5 min-w-0'><Users className='w-5 h-5 shrink-0'/><span className='font-medium'>{settings.language==='en'?'Human Resources':'Recursos Humanos'}</span></NavLink><button type='button' aria-label={open?'Ocultar submódulos':'Mostrar submódulos'} aria-expanded={open} onClick={()=>setHrExpanded(v=>!v)} className='p-2'>{open?<ChevronDown className='w-4 h-4'/>:<ChevronRight className='w-4 h-4'/>}</button></div>{open&&<div className='ml-4 pl-2 border-l border-sidebar-border space-y-1'>{hrPaths.map(path=>visibleItems.find(i=>i.path===path)).filter((i):i is (typeof visibleItems)[number]=>!!i).map(child=>{const Icon=iconMap[child.icon],active=location.pathname===child.path||location.pathname.startsWith(child.path+'/');return <NavLink key={child.path} to={child.path} onFocus={()=>preloadRoute(child.path)} onPointerEnter={()=>preloadRoute(child.path)} className={cn('flex items-center gap-2 rounded-lg px-2 py-2 text-sm',active?'bg-sidebar-primary text-sidebar-primary-foreground':'hover:bg-sidebar-accent')}><Icon className='w-4 h-4 shrink-0'/>{settings.language==='en'?child.labelEn:child.label}</NavLink>;})}</div>}</div>;
+            const open=hrExpanded??isHrPath(location.pathname);
+            return <div key='/hr' className='space-y-1'><div className={cn('flex items-center rounded-lg',isHrPath(location.pathname)?'bg-sidebar-accent':'hover:bg-sidebar-accent')}><NavLink to='/hr' onFocus={()=>preloadRoute('/hr')} className='flex flex-1 items-center gap-3 px-3 py-2.5 min-w-0'><Users className='w-5 h-5 shrink-0'/><span className='font-medium'>{settings.language==='en'?'Human Resources':'Recursos Humanos'}</span></NavLink><button type='button' aria-label={open?'Ocultar submódulos':'Mostrar submódulos'} aria-expanded={open} onClick={()=>setHrExpanded(!open)} className='p-2'>{open?<ChevronDown className='w-4 h-4'/>:<ChevronRight className='w-4 h-4'/>}</button></div>{open&&<div className='ml-4 pl-2 border-l border-sidebar-border space-y-1'>{hrPaths.map(path=>visibleItems.find(i=>i.path===path)).filter((i):i is (typeof visibleItems)[number]=>!!i).map(child=>{const Icon=iconMap[child.icon],active=location.pathname===child.path||location.pathname.startsWith(child.path+'/');return <NavLink key={child.path} to={child.path} onFocus={()=>preloadRoute(child.path)} onPointerEnter={()=>preloadRoute(child.path)} className={cn('flex items-center gap-2 rounded-lg px-2 py-2 text-sm',active?'bg-sidebar-primary text-sidebar-primary-foreground':'hover:bg-sidebar-accent')}><Icon className='w-4 h-4 shrink-0'/>{settings.language==='en'?child.labelEn:child.label}</NavLink>;})}</div>}</div>;
           }
           const Icon = iconMap[item.icon];
           const isActive = item.path==='/hr'?isHrPath(location.pathname):location.pathname === item.path || location.pathname.startsWith(item.path + '/');
