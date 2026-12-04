@@ -49,7 +49,7 @@ Deno.serve(async req=>{
    if(changed.error)return reply({error:'No se pudo preparar la verificación'},409);
   }
   let testToken:string|undefined;
-  const mark=async(verified:boolean)=>{const {error}=await admin.rpc('hr_quality_mark_verified',{p_actor:user.id,p_agent:id,p_verified:verified});if(error)throw Error('No se pudo actualizar la verificación');};
+  const mark=async(verified:boolean|null)=>{const {error}=await admin.rpc('hr_quality_mark_verified',{p_actor:user.id,p_agent:id,p_verified:verified});if(error)throw Error('No se pudo actualizar la verificación');};
   try{
    const check=createClient(url,anon,options);
    const {data:session,error:signInError}=await check.auth.signInWithPassword({email:email!,password:testPassword});
@@ -57,7 +57,7 @@ Deno.serve(async req=>{
    testToken=session.session.access_token;
    // No worker knows this random test password. Enable only for the permission test,
    // and revoke access on failure before assigning the requested password.
-   await mark(true);
+   await mark(null);
    const [own,role,customers,orders,payroll,legacy,overview]=await Promise.all([
     check.from('profiles').select('name,email,company_id').eq('user_id',id!).maybeSingle(),
     check.from('user_roles').select('role').eq('user_id',id!).maybeSingle(),
@@ -72,8 +72,10 @@ Deno.serve(async req=>{
    if(edge.status!==403||edge.headers.get('x-quality-isolation')!=='denied')throw Error('El aislamiento de funciones del servidor no está confirmado');
    const storage=await check.storage.from('customer-photos').list('',{limit:1});
    if(!storage.error)throw Error('El acceso a almacenamiento no está aislado');
-   await check.auth.signOut({scope:'global'});
+   const signedOut=await check.auth.signOut({scope:'global'});
+   if(signedOut.error)throw Error('No se pudo cerrar la sesión de verificación');
    testToken=undefined;
+   await mark(true);
    const changed=await admin.auth.admin.updateUserById(id!,{password});
    if(changed.error)throw Error('No se pudo establecer la contraseña solicitada');
    return reply({success:true});
