@@ -6,7 +6,7 @@ DECLARE c uuid;
 BEGIN
  SELECT p.company_id INTO c FROM public.profiles p JOIN public.user_roles r ON r.user_id=p.user_id WHERE p.user_id=p_actor AND r.role::text IN ('admin','superadmin');
  IF c IS NULL THEN RAISE EXCEPTION 'No autorizado' USING ERRCODE='42501'; END IF;
- UPDATE public.quality_agents SET access_verified_at=CASE WHEN p_verified THEN now() ELSE NULL END, active=p_verified WHERE user_id=p_agent AND company_id=c AND EXISTS(SELECT 1 FROM auth.users u WHERE u.id=p_agent AND u.role='quality_field' AND u.raw_app_meta_data->>'quality_agent'='true');
+ UPDATE public.quality_agents SET access_verified_at=CASE WHEN p_verified THEN now() ELSE NULL END, active=coalesce(p_verified,true) WHERE user_id=p_agent AND company_id=c AND EXISTS(SELECT 1 FROM auth.users u WHERE u.id=p_agent AND u.role='quality_field' AND u.raw_app_meta_data->>'quality_agent'='true');
  IF NOT FOUND THEN RAISE EXCEPTION 'Agente no disponible'; END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.hr_quality_mark_verified(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,quality_field;
