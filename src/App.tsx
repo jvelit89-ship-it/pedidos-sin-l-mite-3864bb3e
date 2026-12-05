@@ -45,6 +45,8 @@ const ProductionRecipeBootstrap = lazy(() =>
 // Public pages (no auth required)
 const OrderTrackingPage = lazy(() => import('./pages/OrderTrackingPage'));
 const CustomerPortalPage = lazy(() => import('./pages/CustomerPortalPage'));
+const MaquilaPortalPage = lazy(() => import('./pages/MaquilaPortalPage'));
+const MaquilaAdminPage = lazy(() => import('./pages/MaquilaAdminPage'));
 const DirectOrderPage = lazy(() => import('./pages/DirectOrderPage'));
 const DistributorPortalPage = lazy(() => import('./pages/DistributorPortalPage'));
 
@@ -85,6 +87,7 @@ const App = () => {
                   {/* Public routes - Customer Portal */}
                   <Route path="/track" element={<CustomerPortalPage />} />
                   <Route path="/pedidos" element={<DirectOrderPage />} />
+                  <Route path="/maquila" element={<MaquilaPortalPage />} />
                   <Route path="/pedidos-online" element={<Navigate to="/pedidos" replace />} />
                   <Route path="/pedidos-directos/:companyId" element={<DirectOrderPage />} />
                   <Route path="/distribuidor" element={<DistributorPortalPage />} />
@@ -94,7 +97,7 @@ const App = () => {
                   <Route path="/auth" element={<AuthPage />} />
                   <Route path="/login" element={<Navigate to="/auth" replace />} />
                   <Route path="/reset-password" element={<ResetPasswordPage />} />
-                  <Route path="/" element={<Navigate to="/auth" replace />} />
+                  <Route path="/" element={<Navigate to={["innsanma.com","www.innsanma.com"].includes(window.location.hostname)?"/pedidos":"/auth"} replace />} />
                   
                   {/* Protected routes share one persistent shell/provider tree */}
                   <Route element={<ProtectedAppShell />}>
@@ -127,6 +130,7 @@ const App = () => {
                       </PurchasesQueryProvider>
                     } />
                     <Route path="/customers" element={<CustomersPage />} />
+                    <Route path="/maquila-admin" element={<MaquilaAdminPage />} />
                     <Route path="/customers-map" element={<CustomersMapPage />} />
                     <Route path="/vendedores" element={<VendedoresPage />} />
                     <Route path="/repartidores" element={<RepartidoresPage />} />
