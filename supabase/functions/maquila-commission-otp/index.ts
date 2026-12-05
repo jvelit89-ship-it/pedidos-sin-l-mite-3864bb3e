@@ -25,6 +25,23 @@ Deno.serve(async (req) => {
     const raw = await req.text();
     if (raw.length > 4000) return respond({ error: "Solicitud demasiado grande" }, 413);
     const body = JSON.parse(raw);
+    if (body.action === "delete_request") {
+      if (!isUuid(body.agreementId) || typeof body.testOnly !== "boolean" || typeof body.reason !== "string" || body.reason.trim().length < 8 || body.reason.length > 500) return respond({error:"Indica el motivo de eliminación"},422);
+      const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
+      const {data: challenge,error} = await db.rpc("maquila_delete_issue",{p_actor:user.id,p_agreement:body.agreementId,p_test:body.testOnly,p_reason:body.reason});
+      if(error)return respond({error:error.message},400);
+      if(!challenge?.id||!challenge?.code||challenge.email!==user.email)return respond({error:"No se pudo preparar la autorización"},503);
+      const message=await resend.emails.send({from:challenge.sender,to:[user.email],subject:"INSANMA · Autorizar eliminación de convenio",text:"Solicitaste eliminar un convenio comercial de maquila ("+challenge.purchases+" compras y "+challenge.orders+" pedidos). Código de confirmación: "+challenge.code+". Vence en 10 minutos. Si no solicitaste esta operación, no compartas el código."});
+      if(message.error)return respond({error:"No se pudo enviar el correo. No se eliminó ningún registro."},502);
+      return respond({success:true,challengeId:challenge.id,purchases:challenge.purchases,orders:challenge.orders});
+    }
+    if (body.action === "delete_confirm") {
+      if(!isUuid(body.challengeId)||typeof body.code!=="string"||!/^\d{6}$/.test(body.code))return respond({error:"Ingresa seis dígitos"},422);
+      const {data,error}=await db.rpc("maquila_delete_confirm",{p_actor:user.id,p_challenge:body.challengeId,p_code:body.code});
+      if(error)return respond({error:error.message||"No se completó la eliminación; no se aplicaron cambios"},409);
+      if(!data?.success)return respond({error:data?.error||"Verificación no confirmada"},400);
+      return respond(data);
+    }
     if (body.action === "request") {
       if (!isUuid(body.agreementId) || !(body.sellerId === null || isUuid(body.sellerId)) || !["actual", "none", "named"].includes(body.driverMode) || !(body.driverId === null || isUuid(body.driverId)) || (body.driverMode === "named") !== (body.driverId !== null)) return respond({ error: "Selecciona una asignación válida" }, 422);
       const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
