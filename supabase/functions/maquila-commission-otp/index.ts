@@ -25,6 +25,24 @@ Deno.serve(async (req) => {
     const raw = await req.text();
     if (raw.length > 4000) return respond({ error: "Solicitud demasiado grande" }, 413);
     const body = JSON.parse(raw);
+    if (body.action === "edit_request") {
+      const p=body.payload;
+      if(!isUuid(body.agreementId)||!p||typeof p.document!=="string"||!/^(?:\d{8}|\d{11})$/.test(p.document)||!isUuid(p.product_id)||!Number.isInteger(p.units)||!Number.isFinite(p.price)||typeof p.start!=="string"||typeof p.active!=="boolean"||!(p.seller_id===null||isUuid(p.seller_id))||!(p.driver_id===null||isUuid(p.driver_id))||!["actual","none","named"].includes(p.driver_mode)||!(p.private_code===null||typeof p.private_code==="string"))return respond({error:"Datos de convenio inválidos"},422);
+      const resend=new Resend(Deno.env.get("RESEND_API_KEY"));
+      const {data:challenge,error}=await db.rpc("maquila_edit_issue",{p_actor:user.id,p_agreement:body.agreementId,p_data:p});
+      if(error)return respond({error:error.message},400);
+      if(!challenge?.id||!challenge?.code||challenge.email!==user.email)return respond({error:"No se pudo preparar la autorización"},503);
+      const message=await resend.emails.send({from:challenge.sender,to:[user.email],subject:"INSANMA · Autorizar edición de convenio",text:"Solicitaste actualizar un convenio de maquila. Código de confirmación: "+challenge.code+". Vigencia: 10 minutos. Si no solicitaste esta operación, no compartas el código."});
+      if(message.error)return respond({error:"No se pudo enviar el correo. No se guardaron cambios."},502);
+      return respond({success:true,challengeId:challenge.id});
+    }
+    if (body.action === "edit_confirm") {
+      if(!isUuid(body.challengeId)||typeof body.code!=="string"||!/^\d{6}$/.test(body.code))return respond({error:"Ingresa seis dígitos"},422);
+      const {data,error}=await db.rpc("maquila_edit_confirm",{p_actor:user.id,p_challenge:body.challengeId,p_code:body.code});
+      if(error)return respond({error:error.message||"No se guardaron los cambios"},409);
+      if(!data?.success)return respond({error:data?.error||"Verificación no confirmada"},400);
+      return respond(data);
+    }
     if (body.action === "delete_request") {
       if (!isUuid(body.agreementId) || typeof body.testOnly !== "boolean" || typeof body.reason !== "string" || body.reason.trim().length < 8 || body.reason.length > 500) return respond({error:"Indica el motivo de eliminación"},422);
       const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
