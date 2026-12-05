@@ -510,7 +510,8 @@ export default function CommissionsPage() {
        setOtpValue('');
        setDeleteTarget(null);
        setOtpChallengeId('');
-       loadCommissions();
+       setSelectedPerson(null);
+       await loadCommissions();
      } catch (error: any) {
        console.error('Error verifying OTP:', error);
        toast.error(await commissionOtpError(error, 'Código OTP inválido'));
@@ -1205,9 +1206,9 @@ export default function CommissionsPage() {
 
       {/* Details dialog */}
       <Dialog open={!!selectedPerson} onOpenChange={() => setSelectedPerson(null)}>
-        <DialogContent className="max-w-2xl max-h-[80vh]">
-          <DialogHeader className="flex flex-row items-center justify-between gap-2">
-            <DialogTitle>Detalle de Comisiones - {selectedPerson?.name}</DialogTitle>
+        <DialogContent className="flex w-[calc(100%_-_1rem)] max-w-6xl max-h-[calc(100dvh_-_1rem)] min-w-0 flex-col gap-3 overflow-hidden rounded-lg p-3 sm:p-6">
+          <DialogHeader className="shrink-0 min-w-0 flex-col items-start gap-2 space-y-0 pr-8 text-left sm:flex-row sm:items-center sm:justify-between">
+            <DialogTitle className="min-w-0 break-words leading-snug">Detalle de Comisiones - {selectedPerson?.name}</DialogTitle>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" className="shrink-0">
@@ -1245,7 +1246,7 @@ export default function CommissionsPage() {
             (selectedPerson as any) && ((selectedPerson as any).__rowKey = rowKey);
             if (duplicateKeys.size === 0) return null;
             return (
-              <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-3 flex items-start gap-2">
+              <div className="shrink-0 max-h-[20dvh] overflow-y-auto rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-3 flex items-start gap-2">
                 <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
                 <div className="text-xs text-amber-900 dark:text-amber-200">
                   <strong>Posibles comisiones duplicadas detectadas ({duplicateKeys.size}).</strong> Se resaltan las filas repetidas (mismo cliente, producto, cantidad y fecha). Revisa y elimina las duplicadas con el botón de la papelera.
@@ -1253,8 +1254,9 @@ export default function CommissionsPage() {
               </div>
             );
           })()}
-          <ScrollArea className="max-h-[60vh]">
-            <Table>
+          <p className="shrink-0 text-xs text-muted-foreground lg:hidden">Desliza la tabla hacia los lados para consultar todas las columnas.</p>
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain rounded-md border" tabIndex={0} aria-label="Detalle de comisiones con desplazamiento">
+            <Table className="min-w-[820px] [&_th]:px-2 [&_td]:p-2 sm:[&_th]:px-3 sm:[&_td]:p-3">
               <TableHeader>
                 <TableRow>
                   <TableHead>Fecha</TableHead>
@@ -1264,7 +1266,7 @@ export default function CommissionsPage() {
                   <TableHead className="text-right">Uds. con comisión</TableHead>
                   <TableHead className="text-right">Com/U</TableHead>
                   <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="text-right">Acción</TableHead>
+                  <TableHead className="sticky right-0 z-10 bg-background text-right">Acción</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1288,11 +1290,13 @@ export default function CommissionsPage() {
                     <TableCell className={`text-right font-medium ${adminTab === 'vendedores' ? 'text-green-600' : adminTab === 'repartidores' ? 'text-orange-600' : 'text-blue-600'}`}>
                       {formatCurrency(d.total_commission)}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className={`sticky right-0 z-10 text-right ${isDup ? 'bg-amber-50 dark:bg-amber-950' : 'bg-background'}`}>
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-7 w-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                        aria-label={`Anular comisión de ${d.customer_name || d.product_name}`}
+                        title="Anular comisión mediante OTP"
+                        className="h-9 w-9 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
                         onClick={() => handleDeleteSingleCommission(
                           selectedPerson.id,
                           selectedPerson.name,
@@ -1311,19 +1315,19 @@ export default function CommissionsPage() {
                 })}
                 {(!selectedPerson?.details || selectedPerson.details.length === 0) && (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                    <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
                       No hay detalles disponibles
                     </TableCell>
                   </TableRow>
                 )}
               </TableBody>
             </Table>
-          </ScrollArea>
+          </div>
         </DialogContent>
       </Dialog>
        {/* Delete confirmation dialog */}
        <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-         <AlertDialogContent>
+         <AlertDialogContent className="w-[calc(100%_-_1rem)] max-h-[calc(100dvh_-_1rem)] overflow-y-auto rounded-lg p-4 sm:max-w-lg sm:p-6">
            <AlertDialogHeader>
              <AlertDialogTitle className="text-destructive flex items-center gap-2">
                <Trash2 className="h-5 w-5" />
@@ -1374,7 +1378,7 @@ export default function CommissionsPage() {
            setOtpValue('');
          }
        }}>
-         <DialogContent className="sm:max-w-md">
+         <DialogContent className="w-[calc(100%_-_1rem)] max-h-[calc(100dvh_-_1rem)] overflow-y-auto rounded-lg p-4 sm:max-w-md sm:p-6">
            <DialogHeader>
              <DialogTitle className="text-destructive">Verificar anulación</DialogTitle>
            </DialogHeader>
@@ -1399,7 +1403,7 @@ export default function CommissionsPage() {
                  </InputOTPGroup>
                </InputOTP>
              </div>
-             <div className="flex justify-end gap-2">
+             <div className="flex flex-wrap justify-end gap-2">
                <Button
                  variant="outline"
                  onClick={() => {
@@ -1436,7 +1440,7 @@ export default function CommissionsPage() {
            setCommissionOtpValue('');
          }
        }}>
-         <DialogContent className="sm:max-w-md">
+         <DialogContent className="w-[calc(100%_-_1rem)] max-h-[calc(100dvh_-_1rem)] overflow-y-auto rounded-lg p-4 sm:max-w-md sm:p-6">
            <DialogHeader>
              <DialogTitle>Verificar cambio de comisión</DialogTitle>
            </DialogHeader>
@@ -1463,7 +1467,7 @@ export default function CommissionsPage() {
                  </InputOTPGroup>
                </InputOTP>
              </div>
-             <div className="flex justify-end gap-2">
+             <div className="flex flex-wrap justify-end gap-2">
                <Button
                  variant="outline"
                  onClick={() => {
