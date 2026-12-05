@@ -74,6 +74,23 @@ function buildPayload(request,order,items) {
   const now=peruDate();
   return {serie_documento:isInvoice?"F001":"B001",numero_documento:"#",fecha_de_emision:now.date,hora_de_emision:now.time,fecha_de_vencimiento:now.date,codigo_tipo_documento:isInvoice?"01":"03",codigo_tipo_operacion:"0101",codigo_tipo_moneda:"PEN",codigo_condicion_de_pago:"01",numero_orden_de_compra:"INN-"+order.id,datos_del_cliente_o_receptor:{codigo_tipo_documento_identidad:isInvoice?"6":"1",numero_documento:number,apellidos_y_nombres_o_razon_social:name,codigo_pais:"PE",direccion:address},totales:{total_exportacion:0,total_operaciones_gravadas:amount(base),total_operaciones_exoneradas:0,total_operaciones_inafectas:0,total_operaciones_gratuitas:0,total_igv:amount(igv),total_impuestos:amount(igv),total_valor:amount(base),total_venta:amount(gross)},items:payloadItems,acciones:{enviar_email:false,enviar_xml_firmado:true,formato_pdf:"a4",auto_print:false}};
 }
+// Prepaid fiscal purchases are not delivery orders. The approved package is
+// the sole source of the amount, product, quantity and fiscal reference.
+function buildMaquilaPayload(row,name,address) {
+  if(!validRuc(row.fiscal_ruc)||!name||name.length>250||!address||address.length>500)throw Error("Verifique RUC, razón social y domicilio fiscal.");
+  const code=catalog.get(row.product_id),q=Number(row.units),unit=Number(row.unit_price),gross=cents(row.amount);
+  if(!code||!Number.isInteger(q)||q<=0||!Number.isFinite(unit)||unit<=0||!Number.isSafeInteger(gross)||gross<=0||cents(q*unit)!==gross)throw Error("Producto o importes del prepago inválidos.");
+  const net=Math.round(gross*100/118),tax=gross-net,now=peruDate();
+  return {serie_documento:"F001",numero_documento:"#",fecha_de_emision:now.date,hora_de_emision:now.time,fecha_de_vencimiento:now.date,codigo_tipo_documento:"01",codigo_tipo_operacion:"0101",codigo_tipo_moneda:"PEN",codigo_condicion_de_pago:"01",numero_orden_de_compra:row.reference,datos_del_cliente_o_receptor:{codigo_tipo_documento_identidad:"6",numero_documento:row.fiscal_ruc,apellidos_y_nombres_o_razon_social:name,codigo_pais:"PE",direccion:address},totales:{total_exportacion:0,total_operaciones_gravadas:amount(net),total_operaciones_exoneradas:0,total_operaciones_inafectas:0,total_operaciones_gratuitas:0,total_igv:amount(tax),total_impuestos:amount(tax),total_valor:amount(net),total_venta:amount(gross)},items:[{codigo_interno:code,descripcion:row.product_name.slice(0,600),unidad_de_medida:"NIU",cantidad:q,valor_unitario:round6(amount(gross)/1.18/q),codigo_tipo_precio:"01",precio_unitario:round6(unit),codigo_tipo_afectacion_igv:"10",total_base_igv:amount(net),porcentaje_igv:18,total_igv:amount(tax),total_impuestos:amount(tax),total_valor_item:amount(net),total_item:amount(gross),actualizar_descripcion:false}],acciones:{enviar_email:false,enviar_xml_firmado:true,formato_pdf:"a4",auto_print:false}};
+}
+async function saveMaquilaInvoice(db,row,doc) {
+  const state=String(doc.state_type_id||"01"),number=doc.number;
+  if(!uuid(doc.external_id)||!Number.isSafeInteger(Number(doc.id))||Number(doc.id)<=0||typeof number!=="string"||!number||!["01","03","05","07","09","11"].includes(state))throw Error("Respuesta fiscal incompleta.");
+  const {data,error}=await db.from("maquila_invoices").update({status:"linked",document_id:Number(doc.id),external_id:doc.external_id,document_number:number,sunat_state:state,...linksFor(doc.external_id,state),updated_at:new Date().toISOString()}).eq("purchase_id",row.purchase_id).in("status",["reserved","uncertain"]).select("purchase_id").maybeSingle();
+  if(error||!data)throw Error("No se pudo vincular la factura; conciliar.");
+  return {number,state};
+}
+
 async function signed(secret,raw,sig) {
   if(!secret || !/^[a-f0-9]{64}$/i.test(sig||""))return false;
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
@@ -185,6 +202,41 @@ Deno.serve(async req=>{
         return response({success:true,document:{name:d.name.trim(),address:typeof d.address==="string"?d.address.trim():"",state:d.state||null,condition:d.condition||null}});
       } catch {
         return response({error:"No se pudo consultar el documento en Segurfact. Puede completar los datos manualmente."},503);
+      }
+    }
+    if(["maquila_fiscal_lookup","maquila_emit","maquila_reconcile"].includes(input.action)){
+      if(!uuid(input.purchase_id))return response({error:"Compra inválida"},400);
+      const {data:profile,error:pe}=await db.from("profiles").select("company_id").eq("user_id",uid).maybeSingle();
+      if(pe||!profile?.company_id)return response({error:"Empresa no disponible"},403);
+      const {data:row,error:qe}=await db.from("maquila_invoices").select("*").eq("purchase_id",input.purchase_id).eq("company_id",profile.company_id).maybeSingle();
+      if(qe||!row)return response({error:"No existe una compra aprobada para facturar"},404);
+      if(input.action==="maquila_fiscal_lookup"){
+        if(!validRuc(row.fiscal_ruc))return response({error:"RUC inválido"},422);
+        try{const d=(await api(config,"/api/service/ruc/"+row.fiscal_ruc))?.data;if(!d?.name||!d?.address)return response({error:"Datos fiscales no disponibles. Confirma manualmente."},422);return response({success:true,document:{name:String(d.name).trim(),address:String(d.address).trim()}});}catch{return response({error:"Consulta fiscal no disponible. Confirma manualmente."},503);}
+      }
+      if(row.status==="linked")return response({success:true,document:{number:row.document_number,state:row.sunat_state}});
+      if(input.action==="maquila_reconcile"){
+        if(!["reserved","uncertain"].includes(row.status)||!row.reserved_at)return response({error:"No hay una emisión por conciliar."},409);
+        const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Lima",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(row.reserved_at));
+        const list=await api(config,"/api/documents/lists/"+day+"/"+day);
+        const matches=(list.data||[]).filter(d=>d.purchase_order===row.reference);
+        if(matches.length!==1)return response({error:"No se encontró una coincidencia única. No vuelva a emitir; revise Segurfact."},409);
+        return response({success:true,document:await saveMaquilaInvoice(db,row,matches[0])});
+      }
+      if(!config.emission_enabled||!config.api_token)return response({error:"Emisión de Segurfact deshabilitada."},409);
+      if(row.status!=="pending")return response({error:"Factura reservada o incierta. Utilice Conciliar, no vuelva a emitir."},409);
+      if(input.confirmed_no_previous_receipt!==true||input.confirmed_fiscal_data!==true)return response({error:"Confirme datos fiscales y ausencia de otro comprobante."},422);
+      const name=String(input.fiscal_name||"").trim(),address=String(input.fiscal_address||"").trim();
+      let payload;try{payload=buildMaquilaPayload(row,name,address);}catch(e){return response({error:e.message},422);}
+      const {data:reserved,error:reserveError}=await db.from("maquila_invoices").update({status:"reserved",fiscal_name:name,fiscal_address:address,reserved_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("purchase_id",row.purchase_id).eq("company_id",row.company_id).eq("status","pending").select("purchase_id").maybeSingle();
+      if(reserveError||!reserved)return response({error:"No se pudo reservar la emisión. Revise el estado antes de reintentar."},409);
+      try{
+        const result=await api(config,"/api/documents",payload);
+        if(result.success!==true||!result.data)throw Error("Emisión no confirmada");
+        return response({success:true,document:await saveMaquilaInvoice(db,row,result.data)});
+      }catch{
+        await db.from("maquila_invoices").update({status:"uncertain",updated_at:new Date().toISOString()}).eq("purchase_id",row.purchase_id).eq("status","reserved");
+        return response({error:"Emisión no confirmada. No vuelva a emitir; utilice Conciliar."},409);
       }
     }
     if(["order_status","request_order"].includes(input.action)) {
