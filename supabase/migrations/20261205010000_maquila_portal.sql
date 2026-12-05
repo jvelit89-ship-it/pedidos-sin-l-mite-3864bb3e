@@ -3,13 +3,14 @@ CREATE TABLE public.maquila_agreements(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid NOT NULL REFERENCES companies(id),customer_id uuid NOT NULL REFERENCES customers(id),product_id uuid NOT NULL REFERENCES products(id),
  units int NOT NULL CHECK(units BETWEEN 1 AND 100000),unit_price numeric(12,2) NOT NULL CHECK(unit_price>0),starts_on date NOT NULL,ends_on date,active boolean NOT NULL DEFAULT true,
  access_hash text,failed_attempts int NOT NULL DEFAULT 0,blocked_until timestamptz,created_at timestamptz NOT NULL DEFAULT now(),
- CHECK(ends_on IS NULL OR ends_on>=starts_on),UNIQUE(company_id,customer_id,product_id));
+ CHECK(ends_on IS NULL OR ends_on>=starts_on),UNIQUE(company_id,customer_id));
 CREATE TABLE public.maquila_sessions(token_hash bytea PRIMARY KEY,agreement_id uuid NOT NULL REFERENCES maquila_agreements(id),expires_at timestamptz NOT NULL);
 CREATE TABLE public.maquila_purchases(
  id uuid PRIMARY KEY,agreement_id uuid NOT NULL REFERENCES maquila_agreements(id),week_start date NOT NULL,units int NOT NULL,unit_price numeric(12,2) NOT NULL,amount numeric(14,2) NOT NULL,
  payment_ref text NOT NULL,voucher bytea NOT NULL,voucher_mime text NOT NULL,voucher_hash bytea NOT NULL UNIQUE,
  status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),package_id uuid UNIQUE REFERENCES customer_prepaid_packages(id),
  submitted_at timestamptz NOT NULL DEFAULT now(),reviewed_at timestamptz,reviewed_by uuid,review_note text);
+CREATE UNIQUE INDEX maquila_payment_ref_once ON public.maquila_purchases(lower(trim(payment_ref))) WHERE status='approved';
 CREATE UNIQUE INDEX maquila_week_once ON public.maquila_purchases(agreement_id,week_start) WHERE status IN ('pending','approved');
 CREATE TABLE public.maquila_deliveries(id uuid PRIMARY KEY,agreement_id uuid NOT NULL REFERENCES maquila_agreements(id),order_id uuid NOT NULL UNIQUE REFERENCES orders(id),created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.maquila_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,agreement_id uuid NOT NULL REFERENCES maquila_agreements(id),actor uuid,action text NOT NULL,details jsonb NOT NULL DEFAULT '{}',created_at timestamptz NOT NULL DEFAULT now());
@@ -41,12 +42,13 @@ DECLARE a public.maquila_agreements:=public.maquila_session(p_token); BEGIN RETU
  'purchases',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.submitted_at DESC) FROM (SELECT id,week_start,units,unit_price,amount,status,submitted_at,review_note,package_id FROM maquila_purchases WHERE agreement_id=a.id) q),'[]'::jsonb),
  'packages',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.created_at) FROM (SELECT p.id,p.total_units,p.remaining_units,p.is_active,p.created_at,p.unit_price,p.remaining_units-coalesce((SELECT sum(i.quantity) FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.prepaid_package_id=p.id AND o.status NOT IN ('delivered','cancelled')),0) AS available_units FROM customer_prepaid_packages p JOIN maquila_purchases m ON m.package_id=p.id WHERE m.agreement_id=a.id AND m.status='approved') q),'[]'::jsonb),
  'deliveries',coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.created_at DESC) FROM (SELECT o.id,o.tracking_code,o.delivery_date,o.delivered_at,o.status,o.created_at,sum(i.quantity) AS units FROM maquila_purchases m JOIN order_items i ON i.prepaid_package_id=m.package_id JOIN orders o ON o.id=i.order_id WHERE m.agreement_id=a.id AND m.status='approved' GROUP BY o.id) q),'[]'::jsonb)); END $$;
-CREATE FUNCTION public.maquila_submit(p_token text,p_id uuid,p_ref text,p_mime text,p_data text) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
+CREATE FUNCTION public.maquila_submit(p_token text,p_id uuid,p_ref text,p_mime text,p_data text,p_expected_units int,p_expected_price numeric) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE a public.maquila_agreements:=public.maquila_session(p_token); b bytea; w date; BEGIN
  SELECT * INTO a FROM maquila_agreements WHERE id=a.id FOR UPDATE;
  IF EXISTS(SELECT 1 FROM maquila_purchases WHERE id=p_id AND agreement_id=a.id) THEN RETURN p_id; END IF;
  IF NOT maquila_valid(a) THEN RAISE EXCEPTION 'Convenio fuera de vigencia'; END IF;
- IF coalesce(length(trim(p_ref)),0) NOT BETWEEN 3 AND 100 OR coalesce(length(p_data),0) NOT BETWEEN 16 AND 7000000 OR p_mime NOT IN ('application/pdf','image/jpeg','image/png') THEN RAISE EXCEPTION 'Voucher inválido'; END IF;
+ IF p_expected_units IS DISTINCT FROM a.units OR p_expected_price IS DISTINCT FROM a.unit_price THEN RAISE EXCEPTION 'Las condiciones cambiaron. Actualiza tu convenio antes de enviar el voucher'; END IF;
+ IF coalesce(length(trim(p_ref)),0) NOT BETWEEN 3 AND 100 OR coalesce(length(p_data),0) NOT BETWEEN 16 AND 7000000 OR coalesce(p_mime,'') NOT IN ('application/pdf','image/jpeg','image/png') THEN RAISE EXCEPTION 'Voucher inválido'; END IF;
  b:=decode(p_data,'base64');
  IF octet_length(b)>5242880 OR NOT ((p_mime='application/pdf' AND substring(b FROM 1 FOR 5)=decode('255044462d','hex')) OR (p_mime='image/jpeg' AND substring(b FROM 1 FOR 3)=decode('ffd8ff','hex')) OR (p_mime='image/png' AND substring(b FROM 1 FOR 8)=decode('89504e470d0a1a0a','hex'))) THEN RAISE EXCEPTION 'Formato de voucher inválido'; END IF;
  w:=date_trunc('week',now() AT TIME ZONE 'America/Lima')::date;
@@ -94,12 +96,14 @@ DECLARE c uuid:=maquila_admin_company(); a public.maquila_agreements; m public.m
  IF m.status='approved' AND p_approve THEN RETURN m.package_id; END IF;
  IF m.status<>'pending' OR p_approve IS NULL OR coalesce(length(trim(p_note)),0) NOT BETWEEN 1 AND 1000 THEN RAISE EXCEPTION 'Revisión inválida'; END IF;
  IF p_approve THEN
+ IF EXISTS(SELECT 1 FROM maquila_purchases other JOIN maquila_agreements ag ON ag.id=other.agreement_id WHERE ag.company_id=c AND other.id<>m.id AND other.status='approved' AND lower(trim(other.payment_ref))=lower(trim(m.payment_ref))) THEN RAISE EXCEPTION 'Número de operación ya aprobado'; END IF;
  INSERT INTO customer_prepaid_packages(company_id,customer_id,product_id,total_units,remaining_units,unit_price,amount_paid,is_active,notes,vendedor_id) VALUES(c,a.customer_id,a.product_id,m.units,m.units,m.unit_price,m.amount,true,'Maquila web - pago verificado '||m.payment_ref,NULL) RETURNING id INTO pkg;
  END IF;
  UPDATE maquila_purchases SET status=CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,package_id=pkg,reviewed_at=now(),reviewed_by=auth.uid(),review_note=trim(p_note) WHERE id=m.id;
  INSERT INTO maquila_audit(agreement_id,actor,action,details) VALUES(a.id,auth.uid(),CASE WHEN p_approve THEN 'approve' ELSE 'reject' END,jsonb_build_object('purchase',m.id,'package',pkg)); RETURN pkg; END $$;
 -- Preserve seller-free accounting for these exact orders and packages.
 CREATE FUNCTION public.maquila_guard_order() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$ BEGIN
+ IF TG_OP='UPDATE' AND OLD.order_source IS DISTINCT FROM 'maquila' AND NEW.order_source='maquila' THEN RAISE EXCEPTION 'No se puede convertir un pedido existente en maquila'; END IF;
  IF NEW.order_source='maquila' OR (TG_OP='UPDATE' AND OLD.order_source='maquila') THEN NEW.order_source:='maquila';NEW.vendedor_id:=NULL;NEW.vendedor_name:=NULL; END IF; RETURN NEW; END $$;
 CREATE TRIGGER zz_maquila_guard_order BEFORE INSERT OR UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION public.maquila_guard_order();
 CREATE FUNCTION public.maquila_guard_package() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$ BEGIN
