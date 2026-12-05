@@ -53,12 +53,12 @@ export function DeleteOrdersDialog({
       confirmTitle: '¿Eliminar pedidos?',
       confirmDescSingle: `¿Estás seguro de que deseas eliminar ${orderIds.length} pedido(s)?`,
       confirmDescAll: '¿Estás seguro de que deseas eliminar TODOS los pedidos?',
-      confirmWarning: 'Esta acción no se puede deshacer. Se eliminarán los pedidos y sus items asociados.',
+      confirmWarning: 'Los pedidos normales se eliminarán. Los retiros prepagados pendientes se anularán y liberarán su saldo, conservando su historial.',
       cancel: 'Cancelar',
       continue: 'Continuar',
       otpTitle: 'Verificación por email',
       otpDesc: 'Hemos enviado un código de 6 dígitos a tu correo electrónico. Ingresa el código para confirmar la eliminación.',
-      verify: 'Verificar y Eliminar',
+      verify: 'Verificar y confirmar',
       sendingOtp: 'Enviando código...',
       verifying: 'Verificando...',
       otpSent: 'Código enviado a tu email',
@@ -70,12 +70,12 @@ export function DeleteOrdersDialog({
       confirmTitle: 'Delete orders?',
       confirmDescSingle: `Are you sure you want to delete ${orderIds.length} order(s)?`,
       confirmDescAll: 'Are you sure you want to delete ALL orders?',
-      confirmWarning: 'This action cannot be undone. Orders and their associated items will be deleted.',
+      confirmWarning: 'Regular orders will be deleted. Pending prepaid withdrawals will be cancelled, releasing their reserved balance.',
       cancel: 'Cancel',
       continue: 'Continue',
       otpTitle: 'Email verification',
       otpDesc: 'We have sent a 6-digit code to your email. Enter the code to confirm deletion.',
-      verify: 'Verify and Delete',
+      verify: 'Verify and confirm',
       sendingOtp: 'Sending code...',
       verifying: 'Verifying...',
       otpSent: 'Code sent to your email',
@@ -86,6 +86,7 @@ export function DeleteOrdersDialog({
   };
 
   const texts = t[language];
+  async function readableError(error:any,fallback:string){try{const r=await error?.context?.json();return typeof r?.error==='string'?r.error:fallback;}catch{return fallback;}}
 
   const handleClose = () => {
     setStep('confirm');
@@ -109,10 +110,12 @@ export function DeleteOrdersDialog({
 
       if (error) {
         console.error('Error sending OTP:', error);
-        toast.error(texts.otpError);
+        toast.error(await readableError(error,texts.otpError));
         return;
       }
 
+      if(!data?.success){toast.error(data?.error||texts.otpError);return;}
+      setOtpCode('');
       toast.success(texts.otpSent);
       setStep('otp');
     } catch (error) {
@@ -134,12 +137,12 @@ export function DeleteOrdersDialog({
 
       if (error) {
         console.error('Error verifying OTP:', error);
-        toast.error(texts.verifyError);
+        toast.error(await readableError(error,texts.verifyError));
         return;
       }
 
       if (data?.success) {
-        toast.success(`${texts.deleteSuccess} (${data.deletedCount})`);
+        toast.success(language==='es'?`Operación completada: ${data.deletedCount||0} eliminados, ${data.cancelledCount||0} anulados`:`Completed: ${data.deletedCount||0} deleted, ${data.cancelledCount||0} cancelled`);
         onSuccess();
         handleClose();
       } else {
@@ -170,7 +173,7 @@ export function DeleteOrdersDialog({
           <AlertDialogFooter>
             <AlertDialogCancel onClick={handleClose}>{texts.cancel}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleSendOtp}
+              onClick={e=>{e.preventDefault();void handleSendOtp();}}
               disabled={isLoading}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
@@ -216,7 +219,8 @@ export function DeleteOrdersDialog({
           </InputOTP>
         </div>
         <DialogFooter className="gap-2 sm:gap-0">
-          <Button variant="outline" onClick={handleClose}>
+          <Button variant="ghost" onClick={handleSendOtp} disabled={isLoading}>{language==='es'?'Reenviar código':'Resend code'}</Button>
+          <Button variant="outline" onClick={handleClose} disabled={isLoading}>
             {texts.cancel}
           </Button>
           <Button
