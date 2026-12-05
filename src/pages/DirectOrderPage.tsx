@@ -134,7 +134,7 @@ export default function DirectOrderPage() {
       if(documentType==='ruc'&&currentCompanyId===DEFAULT_COMPANY_ID){
         const {data:hasAgreement,error:agreementError}=await (supabase as any).rpc('maquila_exists',{p_ruc:val});
         if(agreementError){toast.error('No se pudo verificar el tipo de cuenta. Intenta nuevamente.');return;}
-        if(hasAgreement){navigate('/maquila?ruc='+encodeURIComponent(val));return;}
+        if(hasAgreement){navigate('/maquila',{state:{ruc:val}});return;}
       }
       // 1. Lookup in our database via secure edge function
       const { data: lookupData } = await supabase.functions.invoke('public-online-order', {
