@@ -192,6 +192,17 @@ export default function OrdersPage() {
     });
   }, [currentOrders, searchTerm, statusFilter, vendedorFilter, activeTab]);
 
+  // Sum the actual selected orders, including selections hidden by search/filter.
+  // Work in cents to avoid floating-point rounding differences.
+  const selectedTotal = useMemo(() => {
+    const ids = new Set(selectedOrders);
+    return currentOrders.reduce((sum, order) => {
+      if (!ids.has(order.id)) return sum;
+      const total = Number(order.total);
+      return sum + (Number.isFinite(total) ? Math.round(total * 100) : 0);
+    }, 0) / 100;
+  }, [currentOrders, selectedOrders]);
+
   // Reset status filter when changing tabs
   const handleTabChange = (tab: string) => {
     setActiveTab(tab as 'active' | 'history' | 'backorders');
@@ -201,7 +212,7 @@ export default function OrdersPage() {
 
   const handleSelectOrder = (orderId: string, checked: boolean) => {
     if (checked) {
-      setSelectedOrders(prev => [...prev, orderId]);
+      setSelectedOrders(prev => prev.includes(orderId) ? prev : [...prev, orderId]);
     } else {
       setSelectedOrders(prev => prev.filter(id => id !== orderId));
     }
@@ -504,7 +515,7 @@ export default function OrdersPage() {
             <CardContent className="p-4">
               <BusinessDaySelector 
                 selectedDate={historyDate} 
-                onDateChange={setHistoryDate} 
+                onDateChange={(date) => { setHistoryDate(date); setSelectedOrders([]); }} 
               />
               <div className="flex items-center gap-4 mt-3 text-sm">
                 <div className="flex items-center gap-1 text-green-600">
@@ -613,7 +624,7 @@ export default function OrdersPage() {
               {canSelectOrders && filteredOrders.length > 0 && (
                 <div className="flex items-center">
                   <Checkbox
-                    checked={selectedOrders.length === filteredOrders.length && filteredOrders.length > 0}
+                    checked={filteredOrders.every(order => selectedOrders.includes(order.id)) ? true : filteredOrders.some(order => selectedOrders.includes(order.id)) ? 'indeterminate' : false}
                     onCheckedChange={handleSelectAll}
                   />
                 </div>
@@ -660,10 +671,16 @@ export default function OrdersPage() {
               </Select>
             </div>
             
-            {/* Export Dropdown - Hidden in menu */}
-            {isAdmin && filteredOrders.length > 0 && (
-              <div className="flex items-center justify-end pt-2 border-t">
-                <DropdownMenu>
+            {/* Quick total of selected orders and existing export menu */}
+            {((isAdmin && filteredOrders.length > 0) || (canSelectOrders && selectedOrders.length > 0)) && (
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t">
+                {canSelectOrders && selectedOrders.length > 0 && (
+                  <div role="status" aria-live="polite" aria-atomic="true" className="flex flex-wrap items-baseline justify-end gap-x-2 gap-y-1 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5 text-sm">
+                    <span className="font-medium text-muted-foreground">{settings.language === 'es' ? 'Total seleccionado' : 'Selected total'}</span>
+                    <span className="text-lg font-bold tabular-nums text-primary">{formatCurrency(selectedTotal)}</span>
+                  </div>
+                )}
+                {isAdmin && filteredOrders.length > 0 && <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline" size="sm" className="gap-2">
                       <Download className="w-4 h-4" />
@@ -708,7 +725,7 @@ export default function OrdersPage() {
                       </>
                     )}
                   </DropdownMenuContent>
-                </DropdownMenu>
+                </DropdownMenu>}
               </div>
             )}
           </CardContent>
