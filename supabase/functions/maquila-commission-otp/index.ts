@@ -1,0 +1,54 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { Resend } from "https://esm.sh/resend@2.0.0";
+
+const headers = {
+  "Access-Control-Allow-Origin": "https://pedidos.innsanma.com",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json",
+  "Cache-Control": "no-store",
+};
+const respond = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
+const isUuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers });
+  if (req.method !== "POST") return respond({ error: "Método no permitido" }, 405);
+  try {
+    const authorization = req.headers.get("Authorization");
+    if (!authorization?.startsWith("Bearer ")) return respond({ error: "Inicia sesión nuevamente" }, 401);
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data: { user }, error: authError } = await db.auth.getUser(authorization.slice(7));
+    if (authError || !user || !user.email_confirmed_at) return respond({ error: "Se requiere una cuenta con correo verificado" }, 401);
+    const { data: roles, error: roleError } = await db.from("user_roles").select("role").eq("user_id", user.id);
+    if (roleError || !roles?.some(r => r.role === "admin" || r.role === "superadmin")) return respond({ error: "Acceso administrativo requerido" }, 403);
+    const raw = await req.text();
+    if (raw.length > 4000) return respond({ error: "Solicitud demasiado grande" }, 413);
+    const body = JSON.parse(raw);
+    if (body.action === "request") {
+      if (!isUuid(body.agreementId) || !(body.sellerId === null || isUuid(body.sellerId)) || !["actual", "none", "named"].includes(body.driverMode) || !(body.driverId === null || isUuid(body.driverId)) || (body.driverMode === "named") !== (body.driverId !== null)) return respond({ error: "Selecciona una asignación válida" }, 422);
+      const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
+      const { data: challenge, error } = await db.rpc("maquila_otp_issue", { p_actor: user.id, p_agreement: body.agreementId, p_seller: body.sellerId, p_mode: body.driverMode, p_driver: body.driverId });
+      if (error) return respond({ error: error.message }, 400);
+      if (!challenge?.id || !challenge?.code || challenge.email !== user.email) return respond({ error: "No se pudo preparar la verificación" }, 503);
+      const message = await resend.emails.send({
+        from: challenge.sender,
+        to: [user.email],
+        subject: "INSANMA · Autorizar asignación de comisiones",
+        text: "Se solicitó modificar las comisiones de un convenio de maquila. Código de confirmación: " + challenge.code + ". Vigencia: 10 minutos. Si no solicitaste este cambio, no compartas el código.",
+      });
+      if (message.error) return respond({ error: "No se pudo enviar el correo. No se modificaron comisiones." }, 502);
+      return respond({ success: true, challengeId: challenge.id });
+    }
+    if (body.action === "confirm") {
+      if (!isUuid(body.challengeId) || typeof body.code !== "string" || !/^\d{6}$/.test(body.code)) return respond({ error: "Ingresa el código de seis dígitos" }, 422);
+      const { data, error } = await db.rpc("maquila_otp_confirm", { p_actor: user.id, p_challenge: body.challengeId, p_code: body.code });
+      if (error) return respond({ error: "No se pudo confirmar el cambio" }, 409);
+      if (!data?.success) return respond({ error: data?.error || "Verificación no confirmada" }, 400);
+      return respond({ success: true });
+    }
+    return respond({ error: "Operación no reconocida" }, 400);
+  } catch {
+    return respond({ error: "No se pudo completar la autorización" }, 500);
+  }
+});
