@@ -214,6 +214,7 @@ export function useVendorCommissions(year: number, month: number) {
         supabase
           .from('orders')
           .select(orderSelect)
+          .filter('commission_exempt','eq',false)
           .eq('company_id', companyId)
           .eq('status', 'delivered')
           .gte('delivered_at', period1Start.toISOString())
@@ -221,6 +222,7 @@ export function useVendorCommissions(year: number, month: number) {
         supabase
           .from('orders')
           .select(orderSelect)
+          .filter('commission_exempt','eq',false)
           .eq('company_id', companyId)
           .neq('status', 'cancelled')
           .neq('status', 'delivered')
@@ -250,6 +252,7 @@ export function useVendorCommissions(year: number, month: number) {
       const { data: prepaidPackages } = await (supabase as any)
         .from('customer_prepaid_packages')
         .select('id, vendedor_id, product_id, total_units, unit_price, created_at, customers(name), products(name)')
+        .filter('commission_exempt','eq',false)
         .eq('company_id', companyId)
         .not('vendedor_id', 'is', null)
         .gte('created_at', period1Start.toISOString())
@@ -461,6 +464,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
         supabase
           .from('orders')
           .select(orderSelect)
+          .filter('commission_exempt','eq',false)
           .eq('vendedor_id', vendedorId)
           .eq('status', 'delivered')
           .gte('delivered_at', period1Start.toISOString())
@@ -468,6 +472,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
         supabase
           .from('orders')
           .select(orderSelect)
+          .filter('commission_exempt','eq',false)
           .eq('vendedor_id', vendedorId)
           .neq('status', 'cancelled')
           .neq('status', 'delivered')
@@ -497,6 +502,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
       const { data: prepaidPackages } = await (supabase as any)
         .from('customer_prepaid_packages')
         .select('id, product_id, total_units, unit_price, created_at, customers(name), products(name)')
+        .filter('commission_exempt','eq',false)
         .eq('company_id', companyId)
         .eq('vendedor_id', vendedorId)
         .gte('created_at', period1Start.toISOString())
@@ -684,6 +690,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
             total
           )
         `)
+        .filter('commission_exempt','eq',false)
         .eq('vendedor_id', vendedorId)
         .eq('status', 'delivered')
         .gte('delivered_at', startDate.toISOString())
@@ -780,6 +787,7 @@ export function useMyCommissions(vendedorId: string | null, year: number, month:
 
       const { data: packages, error: packageError } = await (supabase as any)
         .from('customer_prepaid_packages').select('id,product_id,total_units,unit_price,created_at,customers(name),products(name)')
+        .filter('commission_exempt','eq',false)
         .eq('company_id', companyId).eq('vendedor_id', vendedorId)
         .gte('created_at', startDate.toISOString()).lte('created_at', endDate.toISOString());
       if (packageError) throw packageError;
@@ -1109,6 +1117,7 @@ export function useRepartidorCommissions(year: number, month: number) {
             total
           )
         `)
+        .filter('commission_exempt','eq',false)
         .eq('company_id', companyId)
         .eq('status', 'delivered')
         .gte('delivered_at', period1Start.toISOString())
@@ -1255,6 +1264,7 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
             total
           )
         `)
+        .filter('commission_exempt','eq',false)
         .eq('company_id', companyId)
         .or('repartidor_id.eq.' + repartidorId + ',maquila_driver_id.eq.' + repartidorId)
         .eq('status', 'delivered')
