@@ -43,6 +43,7 @@ DECLARE c uuid; a public.maquila_agreements; t public.maquila_commission_challen
 BEGIN
  SELECT p.company_id INTO c FROM profiles p WHERE p.user_id=p_actor AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=p_actor AND r.role::text IN ('admin','superadmin'));
  IF c IS NULL THEN RAISE EXCEPTION 'No autorizado';END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(p_actor::text,0));
  SELECT * INTO t FROM maquila_commission_challenges WHERE id=p_challenge AND actor=p_actor FOR UPDATE;
  IF t.id IS NULL OR t.used OR t.expires_at<=now() OR t.attempts>=5 THEN RETURN jsonb_build_object('error','Código vencido o no disponible');END IF;
  IF coalesce(p_code,'') !~ '^[0-9]{6}$' OR extensions.crypt(p_code,t.code_hash) IS DISTINCT FROM t.code_hash THEN
