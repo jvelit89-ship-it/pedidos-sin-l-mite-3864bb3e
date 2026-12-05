@@ -48,6 +48,17 @@ const CustomerPortalPage = lazy(() => import('./pages/CustomerPortalPage'));
 const DirectOrderPage = lazy(() => import('./pages/DirectOrderPage'));
 const DistributorPortalPage = lazy(() => import('./pages/DistributorPortalPage'));
 
+// Public storefront and staff ERP share the backend, not the entry point.
+const publicHost = ['innsanma.com', 'www.innsanma.com'].includes(window.location.hostname.toLowerCase());
+
+function StaffDomainRedirect() {
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    window.location.replace('https://pedidos.innsanma.com' + pathname + search + hash);
+  }, []);
+  return <div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Abriendo acceso administrativo...</div>;
+}
+
 const App = () => {
   useEffect(() => {
     const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
@@ -91,13 +102,13 @@ const App = () => {
                   <Route path="/track/:trackingCode" element={<OrderTrackingPage />} />
                   
                   {/* Auth routes */}
-                  <Route path="/auth" element={<AuthPage />} />
-                  <Route path="/login" element={<Navigate to="/auth" replace />} />
-                  <Route path="/reset-password" element={<ResetPasswordPage />} />
-                  <Route path="/" element={<Navigate to="/auth" replace />} />
+                  <Route path="/auth" element={publicHost ? <StaffDomainRedirect /> : <AuthPage />} />
+                  <Route path="/login" element={publicHost ? <StaffDomainRedirect /> : <Navigate to="/auth" replace />} />
+                  <Route path="/reset-password" element={publicHost ? <StaffDomainRedirect /> : <ResetPasswordPage />} />
+                  <Route path="/" element={<Navigate to={publicHost ? "/pedidos" : "/auth"} replace />} />
                   
                   {/* Protected routes share one persistent shell/provider tree */}
-                  <Route element={<ProtectedAppShell />}>
+                  {!publicHost && <Route element={<ProtectedAppShell />}>
                     <Route path="/companies" element={<CompaniesPage />} />
                     <Route path="/dashboard" element={<DashboardPage />} />
                     <Route path="/fleet" element={<FleetLogisticsPage />} />
@@ -140,8 +151,8 @@ const App = () => {
                     <Route path="/manual" element={<ManualPage />} />
                     <Route path="/logs" element={<AuditLogsPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
-                  </Route>
-                  <Route path="*" element={<NotFound />} />
+                  </Route>}
+                  <Route path="*" element={publicHost ? <Navigate to="/pedidos" replace /> : <NotFound />} />
                   </Routes>
                 </Suspense>
               </BrowserRouter>
