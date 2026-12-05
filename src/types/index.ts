@@ -290,6 +290,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/inventory', label: 'Inventario', labelEn: 'Inventory', icon: 'Package', roles: ['admin', 'vendedor', 'operario'] },
   { path: '/purchases', label: 'Compras', labelEn: 'Purchases', icon: 'ShoppingBag', roles: ['admin'] },
   { path: '/suppliers', label: 'Proveedores', labelEn: 'Suppliers', icon: 'Building2', roles: ['admin'] },
+  { path: '/maquila-admin', label: 'Maquila y prepagos', labelEn: 'Contract manufacturing and prepayments', icon: 'Package', roles: ['admin', 'superadmin'] },
   { path: '/customers', label: 'Clientes', labelEn: 'Customers', icon: 'Users', roles: ['admin', 'vendedor', 'repartidor'] },
   { path: '/quality', label: 'Calidad y visitas', labelEn: 'Quality and visits', icon: 'ClipboardCheck', roles: ['admin', 'superadmin', 'calidad'] },
   { path: '/customers-map', label: 'Mapa Clientes', labelEn: 'Customers Map', icon: 'Map', roles: ['admin'] },
