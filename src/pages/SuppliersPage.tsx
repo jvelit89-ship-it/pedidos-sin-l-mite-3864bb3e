@@ -215,8 +215,8 @@ export default function SuppliersPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Proveedores</h1>
-          <p className="text-muted-foreground">Gestión de proveedores del sistema</p>
+          <p className="text-xs uppercase tracking-wider text-primary font-bold">Producción y abastecimiento · INSANMA</p><h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2 mt-1"><Building2 className="w-6 h-6 text-primary"/> Proveedores</h1>
+          <p className="text-sm text-muted-foreground mt-1">Directorio comercial, datos de contacto y estado de abastecimiento.</p>
         </div>
         <Button onClick={handleOpenCreate} className="gap-2">
           <Plus className="w-4 h-4" />
@@ -225,48 +225,20 @@ export default function SuppliersPage() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-3 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-              <Building2 className="w-4 h-4" />
-              Total
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold">{stats.total}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-              <CheckCircle className="w-4 h-4" />
-              Activos
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-primary">{stats.active}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-              <XCircle className="w-4 h-4" />
-              Inactivos
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold text-muted-foreground">{stats.inactive}</p>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        {[
+          {label:'Proveedores registrados',value:stats.total,Icon:Building2,detail:'Directorio completo',highlight:true},
+          {label:'Proveedores activos',value:stats.active,Icon:CheckCircle,detail:'Habilitados para compras',highlight:false},
+          {label:'Proveedores inactivos',value:stats.inactive,Icon:XCircle,detail:'Registros conservados',highlight:false},
+        ].map(({label,value,Icon,detail,highlight})=><Card key={label} className={highlight?'bg-primary/5 border-primary/20':'bg-card'}><CardContent className="p-4 space-y-2"><div className="flex items-start justify-between gap-2"><p className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-muted-foreground">{label}</p><div className="bg-primary/10 text-primary p-2 rounded-lg shrink-0"><Icon className="w-5 h-5"/></div></div><p className="text-2xl font-bold text-primary tabular-nums">{loadingSuppliers?'—':value}</p><p className="text-xs text-muted-foreground">{detail}</p></CardContent></Card>)}
       </div>
 
       {/* Search and Table */}
-      <Card>
-        <CardHeader>
+      <Card className="overflow-hidden">
+        <CardHeader className="bg-muted/30 border-b p-4 sm:p-5">
           <div className="flex flex-col md:flex-row md:items-center gap-4">
-            <CardTitle className="flex-1">Listado de Proveedores</CardTitle>
-            <div className="flex items-center gap-4">
+            <div className="flex-1 flex items-center gap-3"><div className="bg-primary/10 text-primary rounded-lg p-2.5"><Building2 className="w-5 h-5"/></div><div><CardTitle className="text-base sm:text-lg">Listado de proveedores</CardTitle><p className="text-xs text-muted-foreground mt-1">{filteredSuppliers.length} registros en esta vista</p></div></div>
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2">
                 <Switch
                   id="show-inactive"
@@ -289,7 +261,7 @@ export default function SuppliersPage() {
             </div>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {loadingSuppliers ? (
             <div className="flex items-center justify-center py-8">
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
@@ -297,12 +269,12 @@ export default function SuppliersPage() {
           ) : filteredSuppliers.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               <Users className="w-12 h-12 mx-auto mb-2 opacity-50" />
-              <p>No hay proveedores registrados</p>
+              <p className="font-medium">Sin proveedores para mostrar</p><p className="text-xs mt-1">Revisa la búsqueda o registra un nuevo proveedor.</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
+              <Table className="min-w-[740px]">
+                <TableHeader className="bg-muted/40">
                   <TableRow>
                     <TableHead>Razón Social</TableHead>
                     <TableHead>Documento</TableHead>
@@ -314,14 +286,14 @@ export default function SuppliersPage() {
                 </TableHeader>
                 <TableBody>
                   {filteredSuppliers.map((supplier) => (
-                    <TableRow key={supplier.id}>
+                    <TableRow key={supplier.id} className="hover:bg-primary/5">
                       <TableCell>
-                        <div>
-                          <p className="font-medium">{supplier.name}</p>
+                        <div className="flex items-center gap-3"><div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0"><Building2 className="w-4 h-4"/></div><div>
+                          <p className="font-semibold">{supplier.name}</p>
                           {supplier.business_name && (
-                            <p className="text-sm text-muted-foreground">{supplier.business_name}</p>
+                            <p className="text-xs text-muted-foreground">{supplier.business_name}</p>
                           )}
-                        </div>
+                        </div></div>
                       </TableCell>
                       <TableCell>
                         <div>
@@ -335,9 +307,9 @@ export default function SuppliersPage() {
                       <TableCell>{supplier.email || '-'}</TableCell>
                       <TableCell>
                         {supplier.is_active ? (
-                          <Badge variant="secondary" className="text-primary">Activo</Badge>
+                          <Badge variant="outline" className="status-delivered border-transparent gap-1"><CheckCircle className="w-3.5 h-3.5"/>Activo</Badge>
                         ) : (
-                          <Badge variant="outline" className="text-muted-foreground">Inactivo</Badge>
+                          <Badge variant="outline" className="status-cancelled border-transparent gap-1"><XCircle className="w-3.5 h-3.5"/>Inactivo</Badge>
                         )}
                       </TableCell>
                       <TableCell className="text-right">
@@ -345,14 +317,14 @@ export default function SuppliersPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => handleOpenEdit(supplier)}
+                            title="Editar proveedor" aria-label={"Editar proveedor "+supplier.name} onClick={() => handleOpenEdit(supplier)}
                           >
                             <Pencil className="w-4 h-4" />
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => handleToggleStatus(supplier)}
+                            title={supplier.is_active?"Desactivar proveedor":"Activar proveedor"} aria-label={supplier.is_active?"Desactivar proveedor":"Activar proveedor"} onClick={() => handleToggleStatus(supplier)}
                             className={supplier.is_active ? "text-destructive hover:text-destructive" : "text-primary hover:text-primary"}
                           >
                             {supplier.is_active ? (
