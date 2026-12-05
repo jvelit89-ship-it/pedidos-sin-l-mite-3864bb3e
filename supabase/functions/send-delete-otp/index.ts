@@ -59,9 +59,15 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     const { orderIds, deleteAll }: SendOtpRequest = await req.json();
+    if(deleteAll || !Array.isArray(orderIds) || orderIds.length===0 || orderIds.some(id=>typeof id!=="string"||!/^[0-9a-f-]{36}$/i.test(id))){
+      return new Response(JSON.stringify({error:"Selecciona pedidos individuales válidos. La eliminación masiva está deshabilitada."}),{status:400,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    }
+    const {data:profile}=await supabase.from("profiles").select("company_id").eq("user_id",user.id).single();
+    const {data:matched,error:matchError}=await supabase.from("orders").select("id").eq("company_id",profile?.company_id||"00000000-0000-0000-0000-000000000000").in("id",orderIds);
+    if(matchError||!profile?.company_id||matched?.length!==new Set(orderIds).size)return new Response(JSON.stringify({error:"Algún pedido no está disponible en tu empresa."}),{status:403,headers:{...corsHeaders,"Content-Type":"application/json"}});
 
     // Generate 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = (100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000).toString();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes expiry
 
     // Store OTP in database
@@ -92,18 +98,20 @@ const handler = async (req: Request): Promise<Response> => {
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
           <h1 style="color: #dc2626;">⚠️ Confirmación de Eliminación</h1>
-          <p>Has solicitado eliminar <strong>${orderCount}</strong> pedido(s).</p>
+          <p>Has solicitado eliminar o anular <strong>${orderCount}</strong> pedido(s).</p>
           <p>Tu código de verificación es:</p>
           <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px; text-align: center; margin: 20px 0;">
             <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #1f2937;">${otp}</span>
           </div>
           <p style="color: #6b7280; font-size: 14px;">Este código expira en 10 minutos.</p>
-          <p style="color: #dc2626; font-size: 14px;"><strong>Advertencia:</strong> Esta acción no se puede deshacer.</p>
+          <p style="color: #dc2626; font-size: 14px;"><strong>Advertencia:</strong> Los retiros prepagados pendientes serán anulados, sin eliminar su historial.</p>
         </div>
       `,
     });
 
-    console.log("OTP email sent successfully:", emailResponse);
+    if(emailResponse.error){
+      return new Response(JSON.stringify({error:"No se pudo enviar el código por correo."}),{status:502,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    }
 
     return new Response(
       JSON.stringify({ success: true, message: "OTP sent to email" }),
