@@ -39,6 +39,7 @@ const routePreloaders: Record<string, () => Promise<unknown>> = {
   '/inventory': () => import('@/pages/InventoryPage'),
   '/purchases': () => import('@/pages/PurchasesPage'),
   '/suppliers': () => import('@/pages/SuppliersPage'),
+  '/maquila-admin': () => import('@/pages/MaquilaAdminPage'),
   '/customers': () => import('@/pages/CustomersPage'),
   '/customers-map': () => import('@/pages/CustomersMapPage'),
   '/hr': () => import('@/pages/HumanResourcesPage'),
@@ -56,7 +57,7 @@ const routePreloaders: Record<string, () => Promise<unknown>> = {
 
 type Item = (typeof NAV_ITEMS)[number];
 const groups = [
-  {id:'commercial',label:'Comercial',en:'Commercial',icon:ShoppingCart,paths:['/orders','/customers','/customers-map']},
+  {id:'commercial',label:'Comercial',en:'Commercial',icon:ShoppingCart,paths:['/orders','/customers','/customers-map','/maquila-admin']},
   {id:'logistics',label:'Logística y distribución',en:'Logistics & distribution',icon:Truck,paths:['/deliveries','/fleet','/route']},
   {id:'production',label:'Producción y abastecimiento',en:'Production & supplies',icon:Factory,paths:['/inventory','/purchases','/suppliers']},
   {id:'quality',label:'Calidad y servicio',en:'Quality & service',icon:ClipboardCheck,paths:['/quality']},
