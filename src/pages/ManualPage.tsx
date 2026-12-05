@@ -3,22 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { 
-  BookOpen, 
-  ShoppingCart, 
-  Truck, 
-  Package, 
-  Users, 
-  Settings,
-  CheckCircle2,
-  ArrowRight,
-  ShieldCheck,
-  AlertTriangle,
-  MapPin,
-  Clock,
-  Smartphone,
-  Info
-} from 'lucide-react';
+import { ShoppingCart, Truck, Package, Users, Settings, CheckCircle2, ArrowRight, ShieldCheck, AlertTriangle, MapPin, Clock, Smartphone, Info } from 'lucide-react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
 interface StepProps {
@@ -207,15 +192,9 @@ export default function ManualPage() {
 
   return (
     <div className="p-4 md:p-8 max-w-5xl mx-auto pb-20">
-      <div className="mb-10 text-center">
-        <div className="inline-flex p-3 bg-primary/10 rounded-2xl mb-4">
-          <BookOpen className="w-10 h-10 text-primary" />
-        </div>
-        <h1 className="text-4xl font-black tracking-tight mb-3">Centro de Ayuda</h1>
-        <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
-          Domina la plataforma Agua Santa María con nuestras guías interactivas paso a paso.
-        </p>
-        <div className="mt-6 flex items-center justify-center gap-2">
+      <div className="mb-4 space-y-3">
+        <h1 className="text-2xl font-bold text-foreground">Centro de Ayuda</h1>
+        <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-muted-foreground">Sesión activa como:</span>
           {getRoleBadge(userRole)}
         </div>

@@ -77,7 +77,7 @@ export default function CompaniesPage() {
   return (
     <div className="p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <h1 className="text-2xl font-bold">{t.companies}</h1>
+        <h1 className="text-2xl font-bold text-foreground">{t.companies}</h1>
         <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
           <DialogTrigger asChild>
             <Button className="gap-2">

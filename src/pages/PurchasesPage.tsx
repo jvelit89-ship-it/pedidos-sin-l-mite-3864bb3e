@@ -118,7 +118,6 @@ export default function PurchasesPage() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Compras</h1>
-          <p className="text-muted-foreground">Gestión de compras e ingreso de mercadería</p>
         </div>
         <Button onClick={() => navigate('/purchases/new')} className="gap-2">
           <Plus className="w-4 h-4" />

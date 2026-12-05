@@ -185,11 +185,6 @@ export default function AuditLogsPage() {
           <h1 className="text-2xl font-bold text-foreground">
             {settings.language === 'es' ? 'Registros de Auditoría' : 'Audit Logs'}
           </h1>
-          <p className="text-muted-foreground">
-            {settings.language === 'es'
-              ? 'Historial de cambios del sistema'
-              : 'System change history'}
-          </p>
         </div>
 
         {isSuperAdmin && (

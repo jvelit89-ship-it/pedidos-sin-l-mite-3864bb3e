@@ -155,14 +155,8 @@ export default function CustomersMapPage() {
     <div className="p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <Map className="w-6 h-6" /> {t.customersMap}
+          <h1 className="text-2xl font-bold text-foreground">{t.customersMap}
           </h1>
-          {lastUpdatedText && (
-            <p className="text-xs text-muted-foreground mt-1">
-              Pedidos del mapa actualizados: {lastUpdatedText}
-            </p>
-          )}
         </div>
         {filtersActive && (
           <Button variant="outline" size="sm" className="gap-2" onClick={clearFilters}>
@@ -177,6 +171,11 @@ export default function CustomersMapPage() {
           <CardTitle className="text-base flex items-center gap-2">
             <Filter className="w-4 h-4" /> Filtros
           </CardTitle>
+          {lastUpdatedText && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Pedidos del mapa actualizados: {lastUpdatedText}
+            </p>
+          )}
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 sm:grid-cols-3">

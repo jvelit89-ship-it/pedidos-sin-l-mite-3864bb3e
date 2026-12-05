@@ -63,7 +63,7 @@ export default function SettingsPage() {
 
   return (
     <div className="p-4 md:p-6 space-y-4 max-w-lg mx-auto">
-      <h1 className="text-2xl font-bold">{t.settingsTitle}</h1>
+      <h1 className="text-2xl font-bold text-foreground">{t.settingsTitle}</h1>
       
       <Card>
         <CardHeader><CardTitle className="text-base flex items-center gap-2"><User className="w-4 h-4" /> {t.account}</CardTitle></CardHeader>

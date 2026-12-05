@@ -2,7 +2,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Users, Wrench, Bike, UserCheck, ClipboardCheck, Wallet, DollarSign, ArrowRight, ArrowLeft, RefreshCw, Plus, Pencil, LogIn, Mail, Phone, Search, Eye, EyeOff, Copy, Trash2, RotateCcw } from 'lucide-react';
+import { Wrench, Bike, UserCheck, ClipboardCheck, Wallet, DollarSign, ArrowRight, ArrowLeft, RefreshCw, Plus, Pencil, LogIn, Mail, Phone, Search, Eye, EyeOff, Copy, Trash2, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -64,7 +64,7 @@ export default function HumanResourcesPage(){
  }
  if(!allowed)return <Navigate to={user?.role==='calidad'?'/quality':'/dashboard'} replace/>;
  return <div className="p-4 md:p-6 space-y-5">
-  <header className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider text-primary">INSANMA · Administración</p><h1 className="flex items-center gap-2 text-2xl md:text-3xl font-bold">{agentsPage?<ClipboardCheck className="w-7 h-7"/>:<Users className="w-7 h-7"/>}{agentsPage?'Agentes de calidad':'Recursos Humanos'}</h1><p className="text-sm text-muted-foreground mt-1">{agentsPage?'Directorio del equipo de Calidad.':'Centraliza los equipos operativos y las remuneraciones del personal.'}</p></div>{agentsPage&&<Button variant="outline" asChild><Link to="/hr"><ArrowLeft className="w-4 h-4 mr-2"/> Recursos Humanos</Link></Button>}</header>
+  <header className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold text-foreground">{agentsPage?'Agentes de calidad':'Recursos Humanos'}</h1></div>{agentsPage&&<Button variant="outline" asChild><Link to="/hr"><ArrowLeft className="w-4 h-4 mr-2"/> Recursos Humanos</Link></Button>}</header>
   {agentsPage?<>
    <Card><CardContent className="p-4"><div className="flex flex-wrap items-center gap-3"><div className="relative flex-1 min-w-[180px]"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/><Input placeholder="Buscar agente..." value={search} onChange={e=>setSearch(e.target.value)} className="pl-9"/></div><Button variant="outline" disabled={loading||busy} onClick={()=>setRevision(v=>v+1)}><RefreshCw className={'h-4 w-4 mr-2 '+(loading?'animate-spin':'')}/> Actualizar</Button><Button disabled={busy} onClick={()=>open('create')}><Plus className="h-4 w-4 mr-2"/> Nuevo agente</Button></div></CardContent></Card>
    {loading?<div className="text-center py-12"><div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto"/></div>:error?<Card><CardContent className="p-4 text-sm text-destructive" role="alert">{error}</CardContent></Card>:filteredAgents.length===0?<Card><CardContent className="py-12 text-center"><UserCheck className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50"/><p className="text-muted-foreground">{agents.length?'No se encontraron agentes.':'No hay agentes registrados.'}</p></CardContent></Card>:<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

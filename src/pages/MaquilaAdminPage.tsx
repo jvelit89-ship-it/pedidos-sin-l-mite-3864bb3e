@@ -12,7 +12,7 @@ import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@
 import {Switch} from '@/components/ui/switch';
 import {Textarea} from '@/components/ui/textarea';
 import {toast} from 'sonner';
-import {Snowflake,Plus,Pencil,RefreshCw,Download,FileText,ExternalLink,Search,Users,Wallet,Clock,Truck,Package,ShieldCheck,CheckCircle2,Calendar,Receipt,History,Info,Loader2,Trash2} from 'lucide-react';
+import { Plus, Pencil, RefreshCw, Download, FileText, ExternalLink, Search, Users, Wallet, Clock, Truck, Package, ShieldCheck, CheckCircle2, Calendar, Receipt, History, Info, Loader2, Trash2 } from 'lucide-react';
 import {maquilaRpc} from './MaquilaPortalPage';
 const money=(n:number)=>Number(n).toLocaleString('es-PE',{style:'currency',currency:'PEN'});
 const initial=()=>({id:null as string|null,ruc:'',documentType:'dni' as 'dni'|'ruc',product_id:'',units:'500',price:'3.00',start:new Date(Date.now()-18000000).toISOString().slice(0,10),end:'',active:true,code:''});
@@ -83,7 +83,7 @@ export default function MaquilaAdminPage(){
  const empty=(Icon:any,message:string,detail?:string)=><div className="py-9 px-3 flex flex-col items-center gap-2 text-center"><Icon className="w-9 h-9 text-muted-foreground/40"/><p className="text-sm font-medium text-muted-foreground">{message}</p>{detail&&<p className="text-xs text-muted-foreground">{detail}</p>}</div>;
  return <div className="p-4 md:p-6 space-y-5 text-foreground">
   <header className="flex flex-wrap items-center justify-between gap-4">
-   <div><p className="text-xs uppercase tracking-wider text-primary font-bold">Comercial · INSANMA</p><h1 className="text-2xl font-bold tracking-tight flex items-center gap-2 mt-1"><Snowflake className="text-primary w-6 h-6"/> Maquila y prepagos</h1><p className="text-sm text-muted-foreground mt-1">Gestiona convenios, pagos y programación de entregas.</p></div>
+   <div><h1 className="text-2xl font-bold text-foreground">Maquila y prepagos</h1></div>
    <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>setRev(r=>r+1)} disabled={busy}><RefreshCw/> Actualizar</Button><Button onClick={()=>open()} disabled={busy||!data}><Plus/> Nuevo convenio</Button></div>
   </header>
   {error&&<div role="alert" className="flex gap-2 items-start border border-destructive/20 bg-destructive/5 rounded-lg p-3 text-sm text-destructive"><Info className="w-4 h-4 mt-0.5 shrink-0"/><span>{error}</span></div>}

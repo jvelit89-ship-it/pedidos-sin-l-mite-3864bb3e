@@ -188,8 +188,7 @@ export default function RoutePage() {
   return (
     <div className="p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Route className="w-6 h-6" /> {t.route}
+        <h1 className="text-2xl font-bold text-foreground">{t.route}
         </h1>
         <Button onClick={handleOptimize} className="gap-2">
           <RefreshCw className="w-4 h-4" /> {t.optimizeRoute}

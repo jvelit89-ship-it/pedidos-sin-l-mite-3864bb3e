@@ -418,9 +418,6 @@ export default function DeliveriesPage() {
         <div className="flex items-center gap-3">
           <div>
             <h1 className="text-2xl font-bold text-foreground">Entregas</h1>
-            <p className="text-muted-foreground">
-              {format(new Date(), "EEEE, d 'de' MMMM", { locale: es })}
-            </p>
           </div>
           {isRepartidor && newOrdersCount > 0 && (
             <motion.div

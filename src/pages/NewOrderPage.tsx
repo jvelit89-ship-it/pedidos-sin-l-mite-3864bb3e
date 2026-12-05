@@ -582,7 +582,7 @@ export default function NewOrderPage() {
         <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
           <ArrowLeft className="w-5 h-5" />
         </Button>
-        <h1 className="text-xl font-bold">Nuevo Pedido</h1>
+        <h1 className="text-2xl font-bold text-foreground">Nuevo Pedido</h1>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-3">

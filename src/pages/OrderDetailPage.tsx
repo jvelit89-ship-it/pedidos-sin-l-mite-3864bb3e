@@ -264,11 +264,8 @@ export default function OrderDetailPage() {
         </Button>
         <div className="flex-1">
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold">Pedido #{order.id.slice(0, 8)}</h1>
+            <h1 className="text-2xl font-bold text-foreground">Pedido #{order.id.slice(0, 8)}</h1>
           </div>
-          <p className="text-sm text-muted-foreground">
-            {format(new Date(order.created_at), "d 'de' MMMM, yyyy 'a las' HH:mm", { locale: es })}
-          </p>
         </div>
         {canEditOrder && (
           <Button variant="outline" size="icon" onClick={() => setIsEditDialogOpen(true)}>
@@ -284,6 +281,9 @@ export default function OrderDetailPage() {
       >
         <Card>
           <CardContent className="p-4">
+            <p className="text-sm text-muted-foreground mb-3">
+            {format(new Date(order.created_at), "d 'de' MMMM, yyyy 'a las' HH:mm", { locale: es })}
+          </p>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className={`px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 ${ORDER_STATUS_CONFIG[order.status].className}`}>

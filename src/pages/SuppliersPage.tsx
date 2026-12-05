@@ -215,8 +215,7 @@ export default function SuppliersPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <p className="text-xs uppercase tracking-wider text-primary font-bold">Producción y abastecimiento · INSANMA</p><h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2 mt-1"><Building2 className="w-6 h-6 text-primary"/> Proveedores</h1>
-          <p className="text-sm text-muted-foreground mt-1">Directorio comercial, datos de contacto y estado de abastecimiento.</p>
+          <h1 className="text-2xl font-bold text-foreground">Proveedores</h1>
         </div>
         <Button onClick={handleOpenCreate} className="gap-2">
           <Plus className="w-4 h-4" />

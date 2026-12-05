@@ -532,9 +532,7 @@ export default function CommissionsPage() {
     return (
       <div className="container mx-auto p-4 space-y-6">
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <DollarSign className="h-6 w-6" />
-            Mis Comisiones
+          <h1 className="text-2xl font-bold text-foreground">Mis Comisiones
           </h1>
           {isVendedor && (
             <div className="flex gap-2">
@@ -855,9 +853,7 @@ export default function CommissionsPage() {
   return (
     <div className="container mx-auto p-4 space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <DollarSign className="h-6 w-6" />
-          Comisiones
+        <h1 className="text-2xl font-bold text-foreground">Comisiones
         </h1>
       </div>
 

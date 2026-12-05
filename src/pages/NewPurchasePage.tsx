@@ -229,7 +229,6 @@ export default function NewPurchasePage() {
         </Button>
         <div>
           <h1 className="text-2xl font-bold text-foreground">Nueva Compra</h1>
-          <p className="text-muted-foreground">Registrar ingreso de mercadería</p>
         </div>
       </div>
 

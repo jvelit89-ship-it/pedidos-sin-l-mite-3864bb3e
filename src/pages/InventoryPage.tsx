@@ -483,7 +483,6 @@ export default function InventoryPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground">{t.inventory}</h1>
-          <p className="text-muted-foreground">{products.length} {settings.language === 'es' ? 'productos' : 'products'}</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           <SyncIndicator />

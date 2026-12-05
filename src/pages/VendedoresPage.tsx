@@ -137,7 +137,7 @@ export default function VendedoresPage() {
   return (
     <div className="p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <h1 className="text-2xl font-bold">{t.vendedores}</h1>
+        <h1 className="text-2xl font-bold text-foreground">{t.vendedores}</h1>
         <Dialog
           open={isDialogOpen}
           onOpenChange={(open) => {
