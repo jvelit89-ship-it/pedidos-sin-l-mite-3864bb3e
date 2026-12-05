@@ -1057,6 +1057,15 @@ interface RepartidorCommissionSummary {
   details: CommissionDetail[];
 }
 
+// Commission attribution does not change the actual delivery assignment.
+function commissionDriver(o:{order_source?:string|null;maquila_driver_mode?:string|null;maquila_driver_id?:string|null;repartidor_id?:string|null}) {
+  if(o.order_source==='maquila'){
+    if(o.maquila_driver_mode==='none')return null;
+    if(o.maquila_driver_mode==='named')return o.maquila_driver_id;
+  }
+  return o.repartidor_id;
+}
+
 export function useRepartidorCommissions(year: number, month: number) {
   const [loading, setLoading] = useState(false);
 
@@ -1078,12 +1087,15 @@ export function useRepartidorCommissions(year: number, month: number) {
       const period1End = new Date(year, month - 1, 15, 23, 59, 59);
       const period2End = new Date(year, month, 0, 23, 59, 59);
 
-      const { data: orders } = await supabase
+      const { data: orders } = await (supabase as any)
         .from('orders')
         .select(`
           id,
           repartidor_id,
           repartidor_name,
+          order_source,
+          maquila_driver_mode,
+          maquila_driver_id,
           customer_name,
           delivered_at,
           delivery_latitude,
@@ -1118,7 +1130,7 @@ export function useRepartidorCommissions(year: number, month: number) {
       const commissionExclusions = await getCommissionExclusionSet(companyId, 'repartidor');
 
       const commissions: RepartidorCommissionSummary[] = repartidores.map(repartidor => {
-        const repartidorOrders = orders?.filter(o => o.repartidor_id === repartidor.id) || [];
+        const repartidorOrders = orders?.filter((o: any) => commissionDriver(o) === repartidor.id) || [];
         
         let period1Units = 0;
         let period1Commission = 0;
@@ -1126,7 +1138,7 @@ export function useRepartidorCommissions(year: number, month: number) {
         let period2Commission = 0;
         const details: CommissionDetail[] = [];
 
-        repartidorOrders.forEach(order => {
+        repartidorOrders.forEach((order:any) => {
           // Delivery commission is never paid for factory pickups:
           // - explicit "Recojo en Planta"
           // - GPS delivery within 200 m of Industrias Nacionales Santa María SAC.
@@ -1221,11 +1233,15 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
 
       if (!repartidor) return null;
 
-      const { data: orders } = await supabase
+      const { data: orders } = await (supabase as any)
         .from('orders')
         .select(`
           id,
+          repartidor_id,
           repartidor_name,
+          order_source,
+          maquila_driver_mode,
+          maquila_driver_id,
           customer_name,
           delivered_at,
           delivery_latitude,
@@ -1239,7 +1255,8 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
             total
           )
         `)
-        .eq('repartidor_id', repartidorId)
+        .eq('company_id', companyId)
+        .or('repartidor_id.eq.' + repartidorId + ',maquila_driver_id.eq.' + repartidorId)
         .eq('status', 'delivered')
         .gte('delivered_at', period1Start.toISOString())
         .lte('delivered_at', period2End.toISOString());
@@ -1265,7 +1282,7 @@ export function useMyRepartidorCommissions(repartidorId: string | null, year: nu
       let period2Commission = 0;
       const details: CommissionDetail[] = [];
 
-      (orders || []).forEach(order => {
+      (orders || []).filter((o:any)=>commissionDriver(o)===repartidorId).forEach((order:any) => {
         // Same rule as the admin report: factory pickups do not earn
         // repartidor commission, whether explicitly selected or GPS-detected.
         if (isFactoryPickupForDeliveryCommission(order)) return;
