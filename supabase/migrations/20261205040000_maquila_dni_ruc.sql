@@ -1,17 +1,8 @@
--- Backward-compatible document number arguments (p_ruc) now accept DNI or RUC.
-CREATE OR REPLACE FUNCTION public.maquila_exists(p_ruc text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$ SELECT coalesce(p_ruc ~ '^([0-9]{8}|[0-9]{11})SELECT 1 FROM maquila_agreements a JOIN customers c ON c.id=a.customer_id WHERE a.company_id='00000000-0000-0000-0000-000000000001' AND c.document_id=p_ruc) $$;,false) AND EXISTS(SELECT 1 FROM maquila_agreements a JOIN customers c ON c.id=a.customer_id WHERE a.company_id='00000000-0000-0000-0000-000000000001' AND c.document_id=p_ruc) $$;
+-- Backward-compatible document number arguments (p_ruc) accept DNI or RUC.
+CREATE OR REPLACE FUNCTION public.maquila_exists(p_ruc text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$ SELECT coalesce(p_ruc ~ '^([0-9]{8}|[0-9]{11})$',false) AND EXISTS(SELECT 1 FROM maquila_agreements a JOIN customers c ON c.id=a.customer_id WHERE a.company_id='00000000-0000-0000-0000-000000000001' AND c.document_id=p_ruc) $$;
 CREATE OR REPLACE FUNCTION public.maquila_login(p_ruc text,p_code text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE a public.maquila_agreements; t text; BEGIN
- IF coalesce(p_ruc,'') !~ '^([0-9]{8}|[0-9]{11}) OR length(coalesce(p_code,'')) NOT BETWEEN 12 AND 72 OR octet_length(p_code)>72 THEN RETURN jsonb_build_object('error','Credenciales inválidas'); END IF;
- SELECT x.* INTO a FROM maquila_agreements x JOIN customers c ON c.id=x.customer_id WHERE x.company_id='00000000-0000-0000-0000-000000000001' AND c.document_id=p_ruc ORDER BY x.created_at DESC LIMIT 1 FOR UPDATE OF x;
- IF a.id IS NULL OR a.access_hash IS NULL OR a.blocked_until>now() THEN RETURN jsonb_build_object('error','Acceso no disponible. Verifica tus datos o contacta a administración.'); END IF;
- IF extensions.crypt(p_code,a.access_hash) IS DISTINCT FROM a.access_hash THEN
- UPDATE maquila_agreements SET failed_attempts=CASE WHEN failed_attempts>=4 THEN 0 ELSE failed_attempts+1 END,blocked_until=CASE WHEN failed_attempts>=4 THEN now()+interval '15 minutes' ELSE NULL END WHERE id=a.id;
- RETURN jsonb_build_object('error','Credenciales inválidas'); END IF;
- UPDATE maquila_agreements SET failed_attempts=0,blocked_until=NULL WHERE id=a.id;
- DELETE FROM maquila_sessions WHERE agreement_id=a.id AND expires_at<=now();
- t:=encode(extensions.gen_random_bytes(32),'hex'); INSERT INTO maquila_sessions VALUES(extensions.digest(t,'sha256'),a.id,now()+interval '8 hours');
- RETURN jsonb_build_object('token',t); END $$; OR length(coalesce(p_code,'')) NOT BETWEEN 12 AND 72 OR octet_length(p_code)>72 THEN RETURN jsonb_build_object('error','Credenciales inválidas'); END IF;
+ IF coalesce(p_ruc,'') !~ '^([0-9]{8}|[0-9]{11})$' OR length(coalesce(p_code,'')) NOT BETWEEN 12 AND 72 OR octet_length(p_code)>72 THEN RETURN jsonb_build_object('error','Credenciales inválidas'); END IF;
  SELECT x.* INTO a FROM maquila_agreements x JOIN customers c ON c.id=x.customer_id WHERE x.company_id='00000000-0000-0000-0000-000000000001' AND c.document_id=p_ruc ORDER BY x.created_at DESC LIMIT 1 FOR UPDATE OF x;
  IF a.id IS NULL OR a.access_hash IS NULL OR a.blocked_until>now() THEN RETURN jsonb_build_object('error','Acceso no disponible. Verifica tus datos o contacta a administración.'); END IF;
  IF extensions.crypt(p_code,a.access_hash) IS DISTINCT FROM a.access_hash THEN
@@ -26,20 +17,10 @@ DECLARE c uuid:=maquila_admin_company(); cust uuid; a uuid; BEGIN
  IF p_units IS NULL OR p_units NOT BETWEEN 1 AND 100000 OR p_price IS NULL OR p_price<=0 OR p_price<>round(p_price,2) OR p_start IS NULL OR p_active IS NULL OR (p_end IS NOT NULL AND p_end<p_start) THEN RAISE EXCEPTION 'Condiciones inválidas'; END IF;
  IF nullif(p_code,'') IS NOT NULL AND (length(p_code)<12 OR octet_length(p_code)>72) THEN RAISE EXCEPTION 'Código de 12 a 72 bytes'; END IF;
  IF p_id IS NULL THEN
- IF coalesce(p_ruc,'') !~ '^([0-9]{8}|[0-9]{11})
+ IF coalesce(p_ruc,'') !~ '^([0-9]{8}|[0-9]{11})$' THEN RAISE EXCEPTION 'Ingrese un DNI de 8 dígitos o RUC de 11 dígitos'; END IF;
  SELECT id INTO cust FROM customers WHERE company_id=c AND document_id=p_ruc LIMIT 1;
  IF cust IS NULL THEN RAISE EXCEPTION 'No se encontró el cliente. Regístrelo primero en Clientes'; END IF;
  IF (SELECT count(*) FROM customers WHERE company_id=c AND document_id=p_ruc)>1 THEN RAISE EXCEPTION 'Documento duplicado en Clientes; revise antes de crear el convenio'; END IF;
- IF NOT EXISTS(SELECT 1 FROM products WHERE id=p_product AND company_id=c) THEN RAISE EXCEPTION 'Producto inválido'; END IF;
- IF EXISTS(SELECT 1 FROM maquila_agreements WHERE company_id=c AND customer_id=cust) THEN RAISE EXCEPTION 'Ya existe convenio para este cliente'; END IF;
- INSERT INTO maquila_agreements(company_id,customer_id,product_id,units,unit_price,starts_on,ends_on,active,access_hash) VALUES(c,cust,p_product,p_units,p_price,p_start,p_end,p_active,CASE WHEN nullif(p_code,'') IS NOT NULL THEN extensions.crypt(p_code,extensions.gen_salt('bf',10)) END) RETURNING id INTO a;
- ELSE
- UPDATE maquila_agreements SET units=p_units,unit_price=p_price,starts_on=p_start,ends_on=p_end,active=p_active,access_hash=CASE WHEN nullif(p_code,'') IS NOT NULL THEN extensions.crypt(p_code,extensions.gen_salt('bf',10)) ELSE access_hash END,failed_attempts=CASE WHEN nullif(p_code,'') IS NOT NULL THEN 0 ELSE failed_attempts END,blocked_until=CASE WHEN nullif(p_code,'') IS NOT NULL THEN NULL ELSE blocked_until END WHERE id=p_id AND company_id=c RETURNING id INTO a;
- IF a IS NULL THEN RAISE EXCEPTION 'Convenio no disponible'; END IF;
- IF nullif(p_code,'') IS NOT NULL THEN DELETE FROM maquila_sessions WHERE agreement_id=a; END IF;
- END IF;
- INSERT INTO maquila_audit(agreement_id,actor,action,details) VALUES(a,auth.uid(),'terms',jsonb_build_object('units',p_units,'price',p_price,'start',p_start,'end',p_end,'active',p_active,'credential_changed',nullif(p_code,'') IS NOT NULL)); RETURN a; END $$; THEN RAISE EXCEPTION 'Ingrese un DNI de 8 dígitos o RUC de 11 dígitos'; END IF;
- SELECT id INTO STRICT cust FROM customers WHERE company_id=c AND document_id=p_ruc;
  IF NOT EXISTS(SELECT 1 FROM products WHERE id=p_product AND company_id=c) THEN RAISE EXCEPTION 'Producto inválido'; END IF;
  IF EXISTS(SELECT 1 FROM maquila_agreements WHERE company_id=c AND customer_id=cust) THEN RAISE EXCEPTION 'Ya existe convenio para este cliente'; END IF;
  INSERT INTO maquila_agreements(company_id,customer_id,product_id,units,unit_price,starts_on,ends_on,active,access_hash) VALUES(c,cust,p_product,p_units,p_price,p_start,p_end,p_active,CASE WHEN nullif(p_code,'') IS NOT NULL THEN extensions.crypt(p_code,extensions.gen_salt('bf',10)) END) RETURNING id INTO a;
