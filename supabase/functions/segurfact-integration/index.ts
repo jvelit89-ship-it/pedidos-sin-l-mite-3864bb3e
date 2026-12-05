@@ -77,11 +77,12 @@ function buildPayload(request,order,items) {
 // Prepaid fiscal purchases are not delivery orders. The approved package is
 // the sole source of the amount, product, quantity and fiscal reference.
 function buildMaquilaPayload(row,name,address) {
-  if(!validRuc(row.fiscal_ruc)||!name||name.length>250||!address||address.length>500)throw Error("Verifique RUC, razón social y domicilio fiscal.");
+  const isInvoice=row.fiscal_document_type==='ruc'||(row.fiscal_document_type==null&&row.fiscal_ruc.length===11);
+  if((isInvoice?(!validRuc(row.fiscal_ruc)||!address):!/^\d{8}$/.test(row.fiscal_ruc))||!name||name.length>250||address.length>500)throw Error("Verifique documento, nombre y domicilio fiscal cuando corresponda.");
   const code=catalog.get(row.product_id),q=Number(row.units),unit=Number(row.unit_price),gross=cents(row.amount);
   if(!code||!Number.isInteger(q)||q<=0||!Number.isFinite(unit)||unit<=0||!Number.isSafeInteger(gross)||gross<=0||cents(q*unit)!==gross)throw Error("Producto o importes del prepago inválidos.");
   const net=Math.round(gross*100/118),tax=gross-net,now=peruDate();
-  return {serie_documento:"F001",numero_documento:"#",fecha_de_emision:now.date,hora_de_emision:now.time,fecha_de_vencimiento:now.date,codigo_tipo_documento:"01",codigo_tipo_operacion:"0101",codigo_tipo_moneda:"PEN",codigo_condicion_de_pago:"01",numero_orden_de_compra:row.reference,datos_del_cliente_o_receptor:{codigo_tipo_documento_identidad:"6",numero_documento:row.fiscal_ruc,apellidos_y_nombres_o_razon_social:name,codigo_pais:"PE",direccion:address},totales:{total_exportacion:0,total_operaciones_gravadas:amount(net),total_operaciones_exoneradas:0,total_operaciones_inafectas:0,total_operaciones_gratuitas:0,total_igv:amount(tax),total_impuestos:amount(tax),total_valor:amount(net),total_venta:amount(gross)},items:[{codigo_interno:code,descripcion:row.product_name.slice(0,600),unidad_de_medida:"NIU",cantidad:q,valor_unitario:round6(amount(gross)/1.18/q),codigo_tipo_precio:"01",precio_unitario:round6(unit),codigo_tipo_afectacion_igv:"10",total_base_igv:amount(net),porcentaje_igv:18,total_igv:amount(tax),total_impuestos:amount(tax),total_valor_item:amount(net),total_item:amount(gross),actualizar_descripcion:false}],acciones:{enviar_email:false,enviar_xml_firmado:true,formato_pdf:"a4",auto_print:false}};
+  return {serie_documento:isInvoice?"F001":"B001",numero_documento:"#",fecha_de_emision:now.date,hora_de_emision:now.time,fecha_de_vencimiento:now.date,codigo_tipo_documento:isInvoice?"01":"03",codigo_tipo_operacion:"0101",codigo_tipo_moneda:"PEN",codigo_condicion_de_pago:"01",numero_orden_de_compra:row.reference,datos_del_cliente_o_receptor:{codigo_tipo_documento_identidad:isInvoice?"6":"1",numero_documento:row.fiscal_ruc,apellidos_y_nombres_o_razon_social:name,codigo_pais:"PE",direccion:address},totales:{total_exportacion:0,total_operaciones_gravadas:amount(net),total_operaciones_exoneradas:0,total_operaciones_inafectas:0,total_operaciones_gratuitas:0,total_igv:amount(tax),total_impuestos:amount(tax),total_valor:amount(net),total_venta:amount(gross)},items:[{codigo_interno:code,descripcion:row.product_name.slice(0,600),unidad_de_medida:"NIU",cantidad:q,valor_unitario:round6(amount(gross)/1.18/q),codigo_tipo_precio:"01",precio_unitario:round6(unit),codigo_tipo_afectacion_igv:"10",total_base_igv:amount(net),porcentaje_igv:18,total_igv:amount(tax),total_impuestos:amount(tax),total_valor_item:amount(net),total_item:amount(gross),actualizar_descripcion:false}],acciones:{enviar_email:false,enviar_xml_firmado:true,formato_pdf:"a4",auto_print:false}};
 }
 async function saveMaquilaInvoice(db,row,doc) {
   const state=String(doc.state_type_id||"01"),number=doc.number;
@@ -220,8 +221,9 @@ Deno.serve(async req=>{
           const {data:c}=await db.from("customers").select("document_id").eq("id",a.customer_id).eq("company_id",profile.company_id).maybeSingle();
           number=c?.document_id;
         }
-        if(!number||!validRuc(number))return response({error:"RUC inválido"},422);
-        try{const d=(await api(config,"/api/service/ruc/"+number))?.data;if(!d?.name||!d?.address)return response({error:"Datos fiscales no disponibles. Confirma manualmente."},422);return response({success:true,document:{name:String(d.name).trim(),address:String(d.address).trim()}});}catch{return response({error:"Consulta fiscal no disponible. Confirma manualmente."},503);}
+        const kind=typeof number==='string'&&/^\d{8}$/.test(number)?'dni':'ruc';
+        if(!number||(kind==='ruc'&&!validRuc(number)))return response({error:"Documento inválido"},422);
+        try{const d=(await api(config,"/api/service/"+kind+"/"+number))?.data;if(!d?.name||(kind==='ruc'&&!d?.address))return response({error:"Datos fiscales no disponibles. Confirma manualmente."},422);return response({success:true,document:{name:String(d.name).trim(),address:String(d.address||'').trim()}});}catch{return response({error:"Consulta fiscal no disponible. Confirma manualmente."},503);}
       }
       if(!row)return response({error:"No existe una compra aprobada para facturar"},404);
       if(row.status==="linked")return response({success:true,document:{number:row.document_number,state:row.sunat_state}});
