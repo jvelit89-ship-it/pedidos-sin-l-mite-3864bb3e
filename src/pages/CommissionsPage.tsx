@@ -71,6 +71,7 @@ export default function CommissionsPage() {
   } | null>(null);
    const [deleteType, setDeleteType] = useState<'vendedor' | 'operario' | 'repartidor'>('vendedor');
    const [otpValue, setOtpValue] = useState('');
+   const [otpChallengeId, setOtpChallengeId] = useState('');
    const [sendingOtp, setSendingOtp] = useState(false);
    const [verifyingOtp, setVerifyingOtp] = useState(false);
 
@@ -446,6 +447,7 @@ export default function CommissionsPage() {
      setDeleteDialogOpen(true);
    };
  
+   async function commissionOtpError(error:any,fallback:string){try{const body=await error?.context?.json();if(typeof body?.error==='string')return body.error;}catch{}return error?.message||fallback;}
    const handleSendOtp = async () => {
      if (!deleteTarget) return;
      
@@ -468,13 +470,15 @@ export default function CommissionsPage() {
        });
  
        if (error) throw error;
- 
+       if (!data?.success || !data?.challengeId) throw new Error(data?.error || 'No se recibió una autorización válida');
+       setOtpChallengeId(data.challengeId);
+       setOtpValue('');
        toast.success('Código OTP enviado a tu correo');
        setDeleteDialogOpen(false);
        setOtpDialogOpen(true);
      } catch (error: any) {
        console.error('Error sending OTP:', error);
-       toast.error(error.message || 'Error al enviar código OTP');
+       toast.error(await commissionOtpError(error, 'Error al enviar código OTP'));
      } finally {
        setSendingOtp(false);
      }
@@ -489,7 +493,7 @@ export default function CommissionsPage() {
      setVerifyingOtp(true);
      try {
        const { data, error } = await supabase.functions.invoke('verify-commission-delete-otp', {
-         body: { otpCode: otpValue },
+         body: { otpCode: otpValue, challengeId: otpChallengeId },
        });
  
        if (error) throw error;
@@ -505,10 +509,11 @@ export default function CommissionsPage() {
        setOtpDialogOpen(false);
        setOtpValue('');
        setDeleteTarget(null);
+       setOtpChallengeId('');
        loadCommissions();
      } catch (error: any) {
        console.error('Error verifying OTP:', error);
-       toast.error(error.message || 'Código OTP inválido');
+       toast.error(await commissionOtpError(error, 'Código OTP inválido'));
      } finally {
        setVerifyingOtp(false);
      }
@@ -1322,11 +1327,11 @@ export default function CommissionsPage() {
            <AlertDialogHeader>
              <AlertDialogTitle className="text-destructive flex items-center gap-2">
                <Trash2 className="h-5 w-5" />
-               Eliminar Comisión
+               Anular comisión
              </AlertDialogTitle>
              <AlertDialogDescription className="space-y-2">
                <p>
-                 Estás a punto de eliminar el registro de comisión de <strong>{deleteTarget?.personName}</strong>:
+                 Estás a punto de anular la comisión de <strong>{deleteTarget?.personName}</strong>:
                </p>
                <div className="bg-muted p-3 rounded-md space-y-1 text-sm">
                  <p><strong>Producto:</strong> {deleteTarget?.productName}</p>
@@ -1334,11 +1339,9 @@ export default function CommissionsPage() {
                  <p><strong>Comisión:</strong> {formatCurrency(deleteTarget?.commission || 0)}</p>
                </div>
                <p className="text-destructive font-medium">
-                 {deleteType === 'vendedor' 
-                   ? 'Esto eliminará el pedido asociado y restaurará el stock.'
-                   : 'Esto eliminará el registro de producción y reducirá el stock.'}
+                 Solo se excluirá esta comisión. No se eliminarán pedidos, registros de producción ni se modificará el inventario.
                </p>
-               <p>Esta acción no se puede deshacer. Se enviará un código OTP a tu correo para confirmar.</p>
+               <p>Se conservará una constancia de auditoría y se enviará un código OTP a tu correo.</p>
              </AlertDialogDescription>
            </AlertDialogHeader>
            <AlertDialogFooter>
@@ -1373,12 +1376,12 @@ export default function CommissionsPage() {
        }}>
          <DialogContent className="sm:max-w-md">
            <DialogHeader>
-             <DialogTitle className="text-destructive">Verificar eliminación</DialogTitle>
+             <DialogTitle className="text-destructive">Verificar anulación</DialogTitle>
            </DialogHeader>
            <div className="space-y-4">
              <p className="text-sm text-muted-foreground">
-               Ingresa el código de 6 dígitos enviado a tu correo para confirmar la eliminación
-               del registro de <strong>{deleteTarget?.personName}</strong> - {deleteTarget?.productName}.
+               Ingresa el código de 6 dígitos enviado a tu correo para confirmar la anulación
+               de la comisión de <strong>{deleteTarget?.personName}</strong> - {deleteTarget?.productName}.
              </p>
              <div className="flex justify-center">
                <InputOTP
@@ -1418,7 +1421,7 @@ export default function CommissionsPage() {
                      Verificando...
                    </>
                  ) : (
-                   'Confirmar eliminación'
+                   'Confirmar anulación'
                  )}
                </Button>
              </div>
