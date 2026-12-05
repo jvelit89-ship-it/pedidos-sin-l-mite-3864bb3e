@@ -131,7 +131,7 @@ export default function DirectOrderPage() {
       }
 
       // Special customers use private credentials; never reveal their agreement from RUC alone.
-      if(documentType==='ruc'&&currentCompanyId===DEFAULT_COMPANY_ID){
+      if((documentType==='ruc'||documentType==='dni')&&currentCompanyId===DEFAULT_COMPANY_ID){
         const {data:hasAgreement,error:agreementError}=await (supabase as any).rpc('maquila_exists',{p_ruc:val});
         if(agreementError){toast.error('No se pudo verificar el tipo de cuenta. Intenta nuevamente.');return;}
         if(hasAgreement){navigate('/maquila',{state:{ruc:val}});return;}
