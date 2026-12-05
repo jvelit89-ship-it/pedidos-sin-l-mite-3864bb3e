@@ -12,7 +12,9 @@ import {
   Minus,
   Plus,
   Store,
+  Snowflake,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
@@ -176,6 +178,7 @@ export function DirectOrderLanding({
         </div>
       </section>
 
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-5"><div className="rounded-2xl border border-[#1784AD]/30 bg-white px-4 py-4 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><Snowflake className="w-8 h-8 text-[#1784AD]"/><div><h2 className="font-bold text-slate-900">Maquila y pedidos prepagados</h2><p className="text-sm text-slate-600">¿Tienes un convenio? Compra tu paquete, consulta tu saldo y programa tus entregas.</p></div></div><Button asChild className="bg-[#1784AD] hover:bg-[#126d90]"><Link to="/maquila">Ingresar a mi convenio <ChevronRight className="w-4 h-4 ml-1"/></Link></Button></div></section>
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-5">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <FeatureCard icon={Store} title="Compra para reposición" body="Mantén tu negocio siempre abastecido" />
