@@ -209,11 +209,21 @@ Deno.serve(async req=>{
       const {data:profile,error:pe}=await db.from("profiles").select("company_id").eq("user_id",uid).maybeSingle();
       if(pe||!profile?.company_id)return response({error:"Empresa no disponible"},403);
       const {data:row,error:qe}=await db.from("maquila_invoices").select("*").eq("purchase_id",input.purchase_id).eq("company_id",profile.company_id).maybeSingle();
-      if(qe||!row)return response({error:"No existe una compra aprobada para facturar"},404);
+      if(qe)return response({error:"No se pudo consultar la compra"},503);
       if(input.action==="maquila_fiscal_lookup"){
-        if(!validRuc(row.fiscal_ruc))return response({error:"RUC inválido"},422);
-        try{const d=(await api(config,"/api/service/ruc/"+row.fiscal_ruc))?.data;if(!d?.name||!d?.address)return response({error:"Datos fiscales no disponibles. Confirma manualmente."},422);return response({success:true,document:{name:String(d.name).trim(),address:String(d.address).trim()}});}catch{return response({error:"Consulta fiscal no disponible. Confirma manualmente."},503);}
+        let number=row?.fiscal_ruc;
+        if(!number){
+          const {data:m}=await db.from("maquila_purchases").select("agreement_id").eq("id",input.purchase_id).eq("status","pending").maybeSingle();
+          if(!m)return response({error:"Compra no disponible"},404);
+          const {data:a}=await db.from("maquila_agreements").select("customer_id").eq("id",m.agreement_id).eq("company_id",profile.company_id).maybeSingle();
+          if(!a)return response({error:"Compra no disponible"},404);
+          const {data:c}=await db.from("customers").select("document_id").eq("id",a.customer_id).eq("company_id",profile.company_id).maybeSingle();
+          number=c?.document_id;
+        }
+        if(!number||!validRuc(number))return response({error:"RUC inválido"},422);
+        try{const d=(await api(config,"/api/service/ruc/"+number))?.data;if(!d?.name||!d?.address)return response({error:"Datos fiscales no disponibles. Confirma manualmente."},422);return response({success:true,document:{name:String(d.name).trim(),address:String(d.address).trim()}});}catch{return response({error:"Consulta fiscal no disponible. Confirma manualmente."},503);}
       }
+      if(!row)return response({error:"No existe una compra aprobada para facturar"},404);
       if(row.status==="linked")return response({success:true,document:{number:row.document_number,state:row.sunat_state}});
       if(input.action==="maquila_reconcile"){
         if(!["reserved","uncertain"].includes(row.status)||!row.reserved_at)return response({error:"No hay una emisión por conciliar."},409);
