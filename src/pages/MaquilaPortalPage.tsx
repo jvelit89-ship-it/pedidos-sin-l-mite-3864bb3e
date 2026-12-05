@@ -1,5 +1,5 @@
 import {useEffect,useState,useRef} from 'react';
-import {Link,useSearchParams} from 'react-router-dom';
+import {Link,useLocation} from 'react-router-dom';
 import {supabase} from '@/integrations/supabase/client';
 import {Card,CardContent,CardHeader,CardTitle} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
@@ -20,7 +20,7 @@ const labels:Record<string,string>={pending:'Pendiente',approved:'Aprobado',reje
 async function copy(s:string){try{await navigator.clipboard.writeText(s);toast.success('Copiado');}catch{toast.error('No se pudo copiar');}}
 async function fileBase64(file:File){return await new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file);});}
 export default function MaquilaPortalPage(){
- const [params]=useSearchParams(),[ruc,setRuc]=useState(params.get('ruc')||''),[code,setCode]=useState(''),[token,setToken]=useState(''),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const location=useLocation(),[ruc,setRuc]=useState(typeof location.state?.ruc==='string'?location.state.ruc:''),[code,setCode]=useState(''),[token,setToken]=useState(''),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [ref,setRef]=useState(''),[file,setFile]=useState<File|null>(null),[packageId,setPackageId]=useState(''),[units,setUnits]=useState(''),[day,setDay]=useState(tomorrow),[revision,setRevision]=useState(0);
  const lock=useRef(false),purchaseId=useRef(''),deliveryId=useRef('');
  useEffect(()=>{if(!token)return;let live=true;maquilaRpc('maquila_portal',{p_token:token}).then(v=>{if(live)setData(v);}).catch(e=>{if(live){setData(null);setError(e.message);setToken('');}});return()=>{live=false;};},[token,revision]);
