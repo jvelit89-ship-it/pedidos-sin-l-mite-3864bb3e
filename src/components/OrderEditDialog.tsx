@@ -211,11 +211,19 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
         orderUpdate.created_at = newCreatedAt.toISOString();
       }
 
+      // Read current status before editing. Pending items reserve stock via DB triggers;
+      // they must never write a physical sale movement.
+      const { data: currentOrder, error: statusError } = await supabase
+        .from('orders').select('status').eq('id', order.id).single();
+      if (statusError || !currentOrder) throw statusError || new Error('Pedido no disponible');
+
       // Update order details
       const { error: orderError } = await supabase
         .from('orders')
         .update(orderUpdate)
-        .eq('id', order.id);
+        .eq('id', order.id)
+        .eq('status', currentOrder.status)
+        .select('id').single();
 
       if (orderError) throw orderError;
 
@@ -247,59 +255,63 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
 
       if (insertError) throw insertError;
 
-      // Adjust stock based on quantity changes
-      for (const item of orderItems) {
-        const originalItem = order.items.find(i => i.product_id === item.productId);
-        const originalQty = originalItem?.quantity || 0;
-        const qtyDiff = item.quantity - originalQty;
+      // Only delivered orders can require physical stock adjustments.
+      if (currentOrder.status === 'delivered') {
+        // Adjust stock based on quantity changes
+        for (const item of orderItems) {
+          const originalItem = order.items.find(i => i.product_id === item.productId);
+          const originalQty = originalItem?.quantity || 0;
+          const qtyDiff = item.quantity - originalQty;
 
-        if (qtyDiff !== 0) {
-          const product = products.find(p => p.id === item.productId);
-          if (product) {
-            // Update product stock
-            await supabase
-              .from('products')
-              .update({ stock: Math.max(0, product.stock - qtyDiff) })
-              .eq('id', item.productId);
+          if (qtyDiff !== 0) {
+            const product = products.find(p => p.id === item.productId);
+            if (product) {
+              // Update product stock
+              await supabase
+                .from('products')
+                .update({ stock: Math.max(0, product.stock - qtyDiff) })
+                .eq('id', item.productId);
 
-            // Create stock movement
-            await supabase
-              .from('stock_movements')
-              .insert({
-                product_id: item.productId,
-                company_id: order.company_id,
-                movement_type: qtyDiff > 0 ? 'sale' : 'adjustment',
-                quantity: -qtyDiff,
-                reference_id: order.id,
-                notes: `Ajuste por edición de pedido`,
-              });
+              // Create stock movement
+              await supabase
+                .from('stock_movements')
+                .insert({
+                  product_id: item.productId,
+                  company_id: order.company_id,
+                  movement_type: qtyDiff > 0 ? 'sale' : 'adjustment',
+                  quantity: -qtyDiff,
+                  reference_id: order.id,
+                  notes: `Ajuste por edición de pedido`,
+                });
+            }
           }
         }
-      }
 
-      // Handle removed products - restore stock
-      for (const originalItem of order.items) {
-        const stillExists = orderItems.some(item => item.productId === originalItem.product_id);
-        if (!stillExists) {
-          const product = products.find(p => p.id === originalItem.product_id);
-          if (product) {
-            await supabase
-              .from('products')
-              .update({ stock: product.stock + originalItem.quantity })
-              .eq('id', originalItem.product_id);
+        // Handle removed products - restore stock
+        for (const originalItem of order.items) {
+          const stillExists = orderItems.some(item => item.productId === originalItem.product_id);
+          if (!stillExists) {
+            const product = products.find(p => p.id === originalItem.product_id);
+            if (product) {
+              await supabase
+                .from('products')
+                .update({ stock: product.stock + originalItem.quantity })
+                .eq('id', originalItem.product_id);
 
-            await supabase
-              .from('stock_movements')
-              .insert({
-                product_id: originalItem.product_id,
-                company_id: order.company_id,
-                movement_type: 'adjustment',
-                quantity: originalItem.quantity,
-                reference_id: order.id,
-                notes: `Producto removido de pedido`,
-              });
+              await supabase
+                .from('stock_movements')
+                .insert({
+                  product_id: originalItem.product_id,
+                  company_id: order.company_id,
+                  movement_type: 'adjustment',
+                  quantity: originalItem.quantity,
+                  reference_id: order.id,
+                  notes: `Producto removido de pedido`,
+                });
+            }
           }
         }
+
       }
 
       toast.success('Pedido actualizado');
