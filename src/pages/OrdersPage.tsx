@@ -811,12 +811,18 @@ export default function OrdersPage() {
                             <span>{order.order_items?.length || 0} {settings.language === 'es' ? 'producto' : 'product'}{(order.order_items?.length || 0) !== 1 ? 's' : ''}</span>
                             <span>•</span>
                             <span className="font-medium text-foreground">{formatCurrency(order.total)}</span>
-                            {order.vendedor_name && (
-                              <>
-                                <span>•</span>
-                                <span className="text-primary font-medium">🧑‍💼 {order.vendedor_name}</span>
-                              </>
-                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs sm:text-sm">
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              <User className="h-3.5 w-3.5 shrink-0 text-primary" />
+                              <span className="text-muted-foreground">{settings.language === 'es' ? 'Vendedor:' : 'Vendor:'}</span>
+                              <span className="font-medium text-primary break-words">{order.vendedor_name || vendedores.find(v => v.id === order.vendedor_id)?.name || (order.is_factory_direct ? (settings.language === 'es' ? 'Directo de Fábrica' : 'Factory direct') : (settings.language === 'es' ? 'Sin asignar' : 'Unassigned'))}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              <Truck className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              <span className="text-muted-foreground">{settings.language === 'es' ? 'Repartidor:' : 'Driver:'}</span>
+                              <span className="font-medium text-foreground break-words">{order.repartidor_name || repartidores.find(r => r.id === order.repartidor_id)?.name || (settings.language === 'es' ? 'Sin asignar' : 'Unassigned')}</span>
+                            </span>
                           </div>
                           {order.delivery_address && (
                             <div className="flex items-center gap-2 mt-2 text-xs text-muted-foreground">

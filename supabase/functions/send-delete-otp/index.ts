@@ -66,6 +66,15 @@ const handler = async (req: Request): Promise<Response> => {
     const {data:matched,error:matchError}=await supabase.from("orders").select("id").eq("company_id",profile?.company_id||"00000000-0000-0000-0000-000000000000").in("id",orderIds);
     if(matchError||!profile?.company_id||matched?.length!==new Set(orderIds).size)return new Response(JSON.stringify({error:"Algún pedido no está disponible en tu empresa."}),{status:403,headers:{...corsHeaders,"Content-Type":"application/json"}});
 
+    // Check the same protected records as the final atomic deletion RPC.
+    const {data:review,error:reviewError}=await supabase.rpc("order_delete_preflight",{p_actor:user.id,p_ids:[...new Set(orderIds)]});
+    if(reviewError || !Array.isArray(review?.eligibleIds) || !Array.isArray(review?.blocked)){
+      return new Response(JSON.stringify({error:"No se pudo revisar la selección de forma segura. No se envió ningún código."}),{status:503,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    }
+    if(review.blocked.length){
+      return new Response(JSON.stringify({success:false,reviewRequired:true,eligibleIds:review.eligibleIds,blocked:review.blocked}),{status:200,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    }
+
     // Generate 6-digit OTP
     const otp = (100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000).toString();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes expiry

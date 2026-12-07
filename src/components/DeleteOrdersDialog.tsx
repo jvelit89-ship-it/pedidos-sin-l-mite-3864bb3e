@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -47,6 +47,12 @@ export function DeleteOrdersDialog({
   const [step, setStep] = useState<'confirm' | 'otp'>('confirm');
   const [otpCode, setOtpCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [review, setReview] = useState<{ eligibleIds: string[]; blocked: {id: string; customerName: string; reasons: string[]}[] } | null>(null);
+  const [authorizedIds, setAuthorizedIds] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    if (!open) { setStep('confirm'); setOtpCode(''); setReview(null); setAuthorizedIds(null); }
+  }, [open]);
 
   const t = {
     es: {
@@ -95,7 +101,7 @@ export function DeleteOrdersDialog({
     onOpenChange(false);
   };
 
-  const handleSendOtp = async () => {
+  const handleSendOtp = async (ids = authorizedIds ?? orderIds) => {
     setIsLoading(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -105,7 +111,7 @@ export function DeleteOrdersDialog({
       }
 
       const { data, error } = await supabase.functions.invoke('send-delete-otp', {
-        body: { orderIds, deleteAll },
+        body: { orderIds: ids, deleteAll },
       });
 
       if (error) {
@@ -114,7 +120,15 @@ export function DeleteOrdersDialog({
         return;
       }
 
+      if(data?.reviewRequired && Array.isArray(data.eligibleIds) && Array.isArray(data.blocked)){
+        setReview({eligibleIds:data.eligibleIds,blocked:data.blocked});
+        setStep('confirm');
+        setOtpCode('');
+        return;
+      }
       if(!data?.success){toast.error(data?.error||texts.otpError);return;}
+      setAuthorizedIds([...ids]);
+      setReview(null);
       setOtpCode('');
       toast.success(texts.otpSent);
       setStep('otp');
@@ -159,7 +173,7 @@ export function DeleteOrdersDialog({
   if (step === 'confirm') {
     return (
       <AlertDialog open={open} onOpenChange={onOpenChange}>
-        <AlertDialogContent>
+        <AlertDialogContent className="w-[calc(100%_-_1rem)] max-h-[calc(100dvh_-_1rem)] overflow-y-auto rounded-lg sm:max-w-lg">
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2 text-destructive">
               <AlertTriangle className="w-5 h-5" />
@@ -170,11 +184,23 @@ export function DeleteOrdersDialog({
               <p className="text-destructive font-medium">{texts.confirmWarning}</p>
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {review && (
+            <div className="space-y-3 text-sm">
+              <p className="font-semibold">{review.eligibleIds.length} aptos para eliminar o anular · {review.blocked.length} requieren revisión.</p>
+              <div className="max-h-[35vh] overflow-y-auto divide-y rounded-md border">
+                {review.blocked.map(item => <div key={item.id} className="p-3">
+                  <p className="font-medium">{item.customerName} · #{item.id.slice(0,8)}</p>
+                  <p className="text-muted-foreground">{item.reasons.join(' · ')}</p>
+                </div>)}
+              </div>
+              <p className="text-muted-foreground">Los pedidos protegidos permanecerán intactos. Puedes continuar únicamente con los aptos; el resto requiere conciliar su entrega, comprobante o inventario.</p>
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel onClick={handleClose}>{texts.cancel}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={e=>{e.preventDefault();void handleSendOtp();}}
-              disabled={isLoading}
+              onClick={e=>{e.preventDefault();void handleSendOtp(review?.eligibleIds ?? orderIds);}}
+              disabled={isLoading || (review !== null && review.eligibleIds.length === 0)}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {isLoading ? (
@@ -183,7 +209,7 @@ export function DeleteOrdersDialog({
                   {texts.sendingOtp}
                 </>
               ) : (
-                texts.continue
+                review ? `Solicitar OTP para ${review.eligibleIds.length} aptos` : texts.continue
               )}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -194,13 +220,13 @@ export function DeleteOrdersDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="w-[calc(100%_-_1rem)] max-h-[calc(100dvh_-_1rem)] overflow-y-auto rounded-lg sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Mail className="w-5 h-5" />
             {texts.otpTitle}
           </DialogTitle>
-          <DialogDescription>{texts.otpDesc}</DialogDescription>
+          <DialogDescription>{texts.otpDesc} {authorizedIds && `Pedidos autorizados: ${authorizedIds.length}.`}</DialogDescription>
         </DialogHeader>
         <div className="flex justify-center py-6">
           <InputOTP
@@ -218,8 +244,8 @@ export function DeleteOrdersDialog({
             </InputOTPGroup>
           </InputOTP>
         </div>
-        <DialogFooter className="gap-2 sm:gap-0">
-          <Button variant="ghost" onClick={handleSendOtp} disabled={isLoading}>{language==='es'?'Reenviar código':'Resend code'}</Button>
+        <DialogFooter className="flex-wrap gap-2 sm:gap-2">
+          <Button variant="ghost" onClick={() => void handleSendOtp()} disabled={isLoading}>{language==='es'?'Reenviar código':'Resend code'}</Button>
           <Button variant="outline" onClick={handleClose} disabled={isLoading}>
             {texts.cancel}
           </Button>
