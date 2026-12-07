@@ -115,6 +115,7 @@ export default function OrdersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [vendedorFilter, setVendedorFilter] = useState<string>('all');
+  const [repartidorFilter, setRepartidorFilter] = useState<string>('all');
   
   // Selection
   const [selectedOrders, setSelectedOrders] = useState<string[]>([]);
@@ -172,6 +173,24 @@ export default function OrdersPage() {
     return historyOrders;
   }, [activeTab, activeOrders, historyOrders, roleFilteredOrders]);
 
+  // Include active drivers and historical assignments present in this tab.
+  const driverFilterKey = (order: Order) => {
+    if (order.repartidor_id) return order.repartidor_id;
+    const name = order.repartidor_name?.trim();
+    if (!name) return 'unassigned';
+    const matched = repartidores.filter(r => r.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase());
+    return matched.length === 1 ? matched[0].id : `name:${name}`;
+  };
+  const driverOptions = new Map<string, string>();
+  repartidores.filter(r => r.active).forEach(r => driverOptions.set(r.id, r.name));
+  currentOrders.forEach(order => {
+    const key = driverFilterKey(order);
+    if (key !== 'unassigned' && !driverOptions.has(key)) {
+      driverOptions.set(key, order.repartidor_name || repartidores.find(r => r.id === order.repartidor_id)?.name || (settings.language === 'es' ? `Repartidor ${key.slice(0,8)}` : `Driver ${key.slice(0,8)}`));
+    }
+  });
+  const sortedDriverOptions = Array.from(driverOptions.entries()).sort((a,b) => a[1].localeCompare(b[1], settings.language));
+
   // Apply search and filters to current orders
   const filteredOrders = useMemo(() => {
     return currentOrders.filter((order: Order) => {
@@ -188,9 +207,10 @@ export default function OrdersPage() {
       
       const matchesVendedor = vendedorFilter === 'all' || order.vendedor_id === vendedorFilter;
       
-      return matchesSearch && matchesStatus && matchesVendedor;
+      const matchesRepartidor = repartidorFilter === 'all' || driverFilterKey(order) === repartidorFilter;
+      return matchesSearch && matchesStatus && matchesVendedor && matchesRepartidor;
     });
-  }, [currentOrders, searchTerm, statusFilter, vendedorFilter, activeTab]);
+  }, [currentOrders, searchTerm, statusFilter, vendedorFilter, repartidorFilter, repartidores, activeTab]);
 
   // Sum the actual selected orders, including selections hidden by search/filter.
   // Work in cents to avoid floating-point rounding differences.
@@ -620,7 +640,7 @@ export default function OrdersPage() {
         {/* Search and Filters */}
         <Card className="mt-4">
           <CardContent className="p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               {canSelectOrders && filteredOrders.length > 0 && (
                 <div className="flex items-center">
                   <Checkbox
@@ -629,7 +649,7 @@ export default function OrdersPage() {
                   />
                 </div>
               )}
-              <div className="relative flex-1">
+              <div className="relative flex-1 min-w-[180px]">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
                   placeholder={settings.language === 'es' ? 'Buscar por cliente o ID...' : 'Search by customer or ID...'}
@@ -666,6 +686,19 @@ export default function OrdersPage() {
                     <SelectItem key={v.id} value={v.id}>
                       🧑‍💼 {v.name}
                     </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={repartidorFilter} onValueChange={value => { setRepartidorFilter(value); setSelectedOrders([]); }}>
+                <SelectTrigger className="w-full sm:w-52" aria-label={settings.language === 'es' ? 'Filtrar por repartidor' : 'Filter by driver'}>
+                  <Truck className="w-4 h-4 mr-2 shrink-0" />
+                  <SelectValue placeholder={settings.language === 'es' ? 'Repartidor' : 'Driver'} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{settings.language === 'es' ? 'Todos los repartidores' : 'All drivers'}</SelectItem>
+                  <SelectItem value="unassigned">{settings.language === 'es' ? 'Sin asignar' : 'Unassigned'}</SelectItem>
+                  {sortedDriverOptions.map(([id,name]) => (
+                    <SelectItem key={id} value={id}>{name}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
