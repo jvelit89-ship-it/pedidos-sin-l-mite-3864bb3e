@@ -19,6 +19,7 @@ import { useOrders } from '@/hooks/useOrders';
 import { useSalesNote } from '@/hooks/useSalesNote';
 import { useVolumePricing } from '@/hooks/useVolumePricing';
 import { useCustomerPricing } from '@/hooks/useCustomerPricing';
+import { allowsCustomerWholesalePrice } from '@/lib/wholesalePricing';
 import { usePrepaidPackages, PrepaidPackage } from '@/hooks/usePrepaidPackages';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSettings } from '@/contexts/SettingsContext';
@@ -52,8 +53,8 @@ export default function NewOrderPage() {
   const { vendedores, repartidores, loading: loadingTeam } = useTeam();
   const { createOrder } = useOrders({ enabled: false });
   const { generateSalesNote, isGenerating, salesNoteHtml, noteNumber, isDialogOpen, closeDialog } = useSalesNote();
-  const { rules: volumePricingRules, getApplicablePrice } = useVolumePricing();
-  const { prices: customerPrices, getCustomerPrice } = useCustomerPricing();
+  const { rules: volumePricingRules, getApplicablePrice, loading: loadingVolumePrices, error: volumePriceError } = useVolumePricing();
+  const { prices: customerPrices, getCustomerPrice, loading: loadingCustomerPrices, error: customerPriceError } = useCustomerPricing();
   const { getPrepaidBalance } = usePrepaidPackages();
   
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -103,7 +104,7 @@ export default function NewOrderPage() {
   // Document is now required for ALL orders
   const requiresDocument = true;
 
-  const isLoading = loadingCustomers || loadingProducts || loadingTeam;
+  const isLoading = loadingCustomers || loadingProducts || loadingTeam || loadingVolumePrices || loadingCustomerPrices;
   // Only show final products for sale (not raw materials)
   const availableProducts = products.filter((p: any) => !p.product_type || p.product_type === 'final');
   const activeVendedores = vendedores.filter(v => v.active);
@@ -303,7 +304,7 @@ export default function NewOrderPage() {
     }
     
     // Check for customer-specific price (mayorista/distribuidor only)
-    if (selectedCustomerId) {
+    if (selectedCustomerId && allowsCustomerWholesalePrice(selectedCustomer?.customer_type, productId, quantity)) {
       const { price: customerPrice, hasCustomPrice } = getCustomerPrice(
         selectedCustomerId,
         productId,
@@ -377,6 +378,7 @@ export default function NewOrderPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loadingVolumePrices || loadingCustomerPrices || volumePriceError || customerPriceError) { toast.error('No se pudieron confirmar los precios. Actualiza e inténtalo nuevamente.'); return; }
     
     if (!selectedCustomerId || orderItems.length === 0) {
       toast.error('Datos incompletos', {

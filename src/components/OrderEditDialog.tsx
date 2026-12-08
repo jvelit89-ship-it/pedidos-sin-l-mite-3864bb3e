@@ -10,6 +10,8 @@ import { Switch } from '@/components/ui/switch';
 import { useTeam } from '@/hooks/useTeam';
 import { useProducts } from '@/hooks/useProducts';
 import { useVolumePricing } from '@/hooks/useVolumePricing';
+import { useCustomerPricing } from '@/hooks/useCustomerPricing';
+import { allowsCustomerWholesalePrice } from '@/lib/wholesalePricing';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
@@ -52,7 +54,8 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
   const { user } = useAuth();
   const { repartidores, vendedores, loading: loadingTeam } = useTeam();
   const { products, loading: loadingProducts } = useProducts();
-  const { rules: volumePricingRules, getApplicablePrice } = useVolumePricing();
+  const { rules: volumePricingRules, getApplicablePrice, loading: loadingVolumePrices, error: volumePriceError } = useVolumePricing();
+  const { prices: customerPrices, getCustomerPrice, loading: loadingCustomerPrices, error: customerPriceError } = useCustomerPricing(order.customer_id);
   const { formatCurrency } = useSettings();
   const [isSubmitting, setIsSubmitting] = useState(false);
   
@@ -111,6 +114,14 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
       };
     }
     
+    // Keep the same precedence as new orders: customer price before volume price.
+    if (allowsCustomerWholesalePrice(order.customer_type, productId, quantity)) {
+      const custom = getCustomerPrice(order.customer_id, productId, product.price, customerPrices);
+      if (custom.hasCustomPrice) {
+        const discount = product.price - custom.price;
+        return { unitPrice: custom.price, total: custom.price * quantity, appliedRule: null, discount, hasDiscount: discount > 0, basePrice: product.price };
+      }
+    }
     // Apply volume pricing for mayorista/distribuidor customers
     const { price, appliedRule, discount } = getApplicablePrice(
       productId,
@@ -127,7 +138,7 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
       hasDiscount: discount > 0,
       basePrice: product.price,
     };
-  }, [products, volumePricingRules, getApplicablePrice, order.customer_type]);
+  }, [products, volumePricingRules, getApplicablePrice, order.customer_type, order.customer_id, customerPrices, getCustomerPrice]);
 
   const calculateTotal = useMemo(() => {
     return orderItems.reduce((sum, item) => {
@@ -171,6 +182,7 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loadingVolumePrices || loadingCustomerPrices || volumePriceError || customerPriceError) { toast.error('No se pudieron confirmar los precios. Actualiza e inténtalo nuevamente.'); return; }
     if (order.items.some(i => i.prepaid_package_id)) { toast.error('Los retiros prepagados no se editan. Anula el pedido y registra uno nuevo.'); return; }
     
     if (!selectedRepartidorId) {
@@ -325,7 +337,7 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
     }
   };
 
-  const isLoading = loadingTeam || loadingProducts;
+  const isLoading = loadingTeam || loadingProducts || loadingVolumePrices || loadingCustomerPrices;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
