@@ -209,7 +209,7 @@ export default function NewOrderPage() {
       setOrderItems(items =>
         items.map(item =>
           item.productId === productId
-            ? { ...item, quantity: item.quantity + 1 }
+            ? { ...item, quantity: Math.min(2147483647, item.quantity + 1) }
             : item
         )
       );
@@ -231,7 +231,7 @@ export default function NewOrderPage() {
       items
         .map(item => {
           if (item.productId === productId) {
-            const newQty = item.quantity + delta;
+            const newQty = Math.min(2147483647, item.quantity + delta);
             return newQty > 0 ? { ...item, quantity: newQty } : null;
           }
           return item;
@@ -241,15 +241,14 @@ export default function NewOrderPage() {
   };
 
   const handleQuantitySet = (productId: string, newQuantity: number) => {
-    const product = products.find(p => p.id === productId);
-    const maxStock = product?.stock || 999;
+    // Stock determines whether an order is a backorder, not the requested quantity.
+    if (!Number.isSafeInteger(newQuantity) || newQuantity < 1 || newQuantity > 2147483647) return;
     
     setOrderItems(items =>
       items
         .map(item => {
           if (item.productId === productId) {
-            const qty = Math.max(1, Math.min(newQuantity, maxStock));
-            return { ...item, quantity: qty };
+            return { ...item, quantity: newQuantity };
           }
           return item;
         })
@@ -383,6 +382,11 @@ export default function NewOrderPage() {
       toast.error('Datos incompletos', {
         description: 'Selecciona un cliente y al menos un producto',
       });
+      return;
+    }
+
+    if (orderItems.some(item => !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 2147483647)) {
+      toast.error('Cantidad inválida. Ingresa un número entero mayor que cero.');
       return;
     }
 
@@ -670,7 +674,7 @@ export default function NewOrderPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">⏳ Productos sin stock quedarán como pre-pedido hasta que haya producción</p>
+                <p className="text-xs text-muted-foreground">⏳ Si la cantidad supera el stock disponible, el pedido quedará en espera hasta que haya producción.</p>
               </div>
 
               {orderItems.length > 0 && (
@@ -714,6 +718,7 @@ export default function NewOrderPage() {
                           </Button>
                         </div>
                         
+                        {item.quantity > product.stock && <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Stock: {product.stock} · Se registrará como pre-pedido.</p>}
                         {/* Quantity controls and total - inline */}
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1">
@@ -729,9 +734,10 @@ export default function NewOrderPage() {
                             <Input
                               type="number"
                               min={1}
-                              max={product.stock}
+                              step={1}
+                              inputMode="numeric"
                               value={item.quantity}
-                              onChange={(e) => handleQuantitySet(item.productId, parseInt(e.target.value) || 1)}
+                              onChange={(e) => handleQuantitySet(item.productId, Number(e.target.value))}
                               className="w-14 h-7 text-center font-semibold text-sm px-1"
                             />
                             <Button
@@ -740,7 +746,7 @@ export default function NewOrderPage() {
                               size="icon"
                               className="h-7 w-7"
                               onClick={() => handleQuantityChange(item.productId, 1)}
-                              disabled={item.quantity >= product.stock}
+                              disabled={item.quantity >= 2147483647}
                             >
                               <Plus className="w-3 h-3" />
                             </Button>
