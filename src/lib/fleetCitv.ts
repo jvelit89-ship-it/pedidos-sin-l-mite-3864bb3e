@@ -6,7 +6,7 @@ export type CitvRecord={
 export const citvPlate=(s:string)=>s.toUpperCase().replace(/[^A-Z0-9]/g,'');
 export const limaDay=()=>new Date(Date.now()-5*3600000).toISOString().slice(0,10);
 export function citvState(r:CitvRecord|undefined,day=limaDay()){
- const stale=!r?.checked_at||Date.now()-Date.parse(r.checked_at)>=7*86400000;
+ const stale=!r?.checked_at||new Date(Date.parse(r.checked_at)-5*3600000).toISOString().slice(0,7)!==limaDay().slice(0,7);
  const days=r?.valid_until?Math.round((Date.parse(r.valid_until)-Date.parse(day))/86400000):null;
  if(!r?.reported_status)return {label:'Sin verificar',tone:'muted',days,stale};
  if(r.reported_status==='not_found')return {label:'Sin certificado registrado',tone:'red',days,stale};
