@@ -42,5 +42,11 @@
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/fleet-soat",
+      "schedule": "0 12 * * *"
+    }
   ]
 }

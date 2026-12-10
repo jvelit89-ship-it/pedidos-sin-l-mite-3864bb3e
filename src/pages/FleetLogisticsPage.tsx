@@ -9,6 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FleetSoatPanel } from '@/components/FleetSoatPanel';
 import { DeliveryGeostatistics } from '@/components/dashboard/DeliveryGeostatistics';
 import { toast } from 'sonner';
 
@@ -189,6 +190,7 @@ export default function FleetLogisticsPage(){
     </CardContent></Card>
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><p className="font-semibold flex items-center gap-2"><Truck className="w-5 h-5 text-primary"/> Flota autorizada por SEGURIPER {fleetSignature!==null?'· '+devices.length+' unidades':''}</p><span className="text-xs text-muted-foreground flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5 text-primary"/> Sincronización automática cada 30 s</span></div>
     <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">{devices.map(d=><Card key={d.id} className="bg-primary/5 border-primary/20"><CardContent className="p-4 flex flex-wrap justify-between gap-3 items-start"><div><p className="font-bold text-lg flex items-center gap-2"><Truck className="w-5 h-5 text-primary"/><span className="inline-block h-3 w-3 rounded-full shrink-0" style={{background:color(d.id)}}/>{d.plate}</p><p className="text-xs text-muted-foreground">Último reporte actual: {d.lastReport||'No disponible'}</p></div><span className={'text-xs font-semibold rounded-full px-3 py-1 h-fit '+(d.state==='offline'?'bg-red-100 text-red-700':d.state==='online'||d.state==='ack'?'bg-green-100 text-green-700':'bg-muted')}>{d.state==='offline'?'Sin conexión':d.state==='online'||d.state==='ack'?'Reportando':d.state||'Sin datos'}</span></CardContent></Card>)}</div>
+    {fleetSignature!==null&&devices.length>0&&<FleetSoatPanel plates={devices.map(d=>d.plate)} token={token}/>}
     {fleetSignature!==null&&!devices.length&&<p className="text-sm text-muted-foreground">El usuario GPS no tiene vehículos asignados actualmente.</p>}
     {statusError&&<p className="text-sm text-destructive">No se pudo verificar la flota autorizada. Se reintentará automáticamente; no se muestran unidades sin verificar.</p>}
     {valid&&loading&&!statusError&&<Card><CardContent className="p-8 flex items-center justify-center gap-2 text-sm text-muted-foreground"><RefreshCw className="w-5 h-5 text-primary animate-spin"/> Consultando recorridos GPS y pedidos...</CardContent></Card>}

@@ -12,7 +12,7 @@ function coordinate(p) {
   if (lat === null || lng === null || Math.abs(lat)>90 || Math.abs(lng)>180 || (!lat&&!lng)) return null;
   return {lat,lng,time:text(p.raw_time),speed:numeric(p.speed)};
 }
-async function auth(req) {
+export async function auth(req) {
   const token = req.headers.authorization;
   if (typeof token !== 'string' || !/^Bearer [^ ]+$/.test(token)) return 401;
   const headers = { Authorization:token, apikey:AUTH_KEY };
@@ -26,7 +26,7 @@ async function auth(req) {
   const list=await roles.json();
   return Array.isArray(list) && list.some(r=>r.role==='superadmin') ? 200:403;
 }
-async function gps(path,params) {
+export async function gps(path,params) {
   const key=process.env.SEGURIPER_GPS_API_HASH;
   if (!key) throw new Error('not configured');
   const u=new URL('https://plataforma.seguriper.com.pe/api/'+path);
@@ -35,7 +35,7 @@ async function gps(path,params) {
   if (!r.ok) throw new Error('upstream error');
   return r.json();
 }
-function devices(data) {
+export function devices(data) {
   if (!Array.isArray(data) && (!data || typeof data !== 'object' || !['items','devices','groups','data'].some(k=>Array.isArray(data[k])))) throw new Error('invalid device list');
   if (data && !Array.isArray(data) && (data.status===0 || data.status===false || data.error)) throw new Error('invalid device list');
   const found=new Map();
