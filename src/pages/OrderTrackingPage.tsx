@@ -19,12 +19,12 @@ import {
   Share2
 } from 'lucide-react';
 import { format } from 'date-fns';
-import { es } from 'date-fns/locale';
+import { trackingStatus, TRACKING_MESSAGES } from '@/lib/publicOrderTracking';
 
 interface OrderTracking {
   id: string;
   tracking_code: string;
-  status: 'pending' | 'preparation' | 'ready' | 'delivery' | 'delivered' | 'cancelled';
+  status: string;
   created_at: string;
   updated_at: string;
   delivered_at: string | null;
@@ -34,6 +34,8 @@ interface OrderTracking {
 }
 
 const STATUS_CONFIG = {
+  backorder: { label: 'Pre-pedido', icon: Clock, color: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200', step: 0 },
+  unknown: { label: 'Estado por confirmar', icon: Clock, color: 'bg-muted text-muted-foreground', step: 0 },
   pending: { 
     label: 'Pendiente', 
     icon: Clock, 
@@ -73,6 +75,7 @@ const STATUS_CONFIG = {
 };
 
 const STEPS = ['pending', 'preparation', 'ready', 'delivery', 'delivered'] as const;
+const formatOrderDate = (value: string) => { const d = new Date(value); return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat('es-PE', {timeZone:'America/Lima',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit',hour12:false}).format(d) : 'No disponible'; };
 
 export default function OrderTrackingPage() {
   const { trackingCode } = useParams<{ trackingCode: string }>();
@@ -98,8 +101,8 @@ export default function OrderTrackingPage() {
         console.error('Error fetching order:', fetchError);
         setError('Error al cargar el pedido');
         setOrder(null);
-      } else if (data.error) {
-        setError(data.error);
+      } else if (!data || typeof data !== 'object' || data.error || !data.tracking_code) {
+        setError(typeof data?.error === 'string' ? data.error : 'No se encontró información del pedido');
         setOrder(null);
       } else {
         setOrder(data as OrderTracking);
@@ -182,8 +185,10 @@ export default function OrderTrackingPage() {
     );
   }
 
-  const StatusIcon = STATUS_CONFIG[order.status].icon;
-  const currentStep = STATUS_CONFIG[order.status].step;
+  const state = trackingStatus(order.status);
+  const statusConfig = STATUS_CONFIG[state];
+  const StatusIcon = statusConfig.icon;
+  const currentStep = statusConfig.step;
   const isCancelled = order.status === 'cancelled';
   const isDelivered = order.status === 'delivered';
 
@@ -221,11 +226,13 @@ export default function OrderTrackingPage() {
                   key={order.status}
                   initial={{ scale: 0.5, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
-                  className={`inline-flex p-4 rounded-full ${STATUS_CONFIG[order.status].color} mb-3`}
+                  className={`inline-flex p-4 rounded-full ${statusConfig.color} mb-3`}
                 >
                   <StatusIcon className="w-8 h-8" />
                 </motion.div>
-                <h2 className="text-2xl font-bold">{STATUS_CONFIG[order.status].label}</h2>
+                <h2 className="text-2xl font-bold">{statusConfig.label}</h2>
+                {state === 'backorder' && <p className="text-sm text-muted-foreground mt-2">{TRACKING_MESSAGES.backorder}</p>}
+                {state === 'unknown' && <p className="text-sm text-muted-foreground mt-2">El estado del pedido aún no está disponible. Intenta actualizar en unos minutos.</p>}
                 {order.repartidor_first_name && order.status === 'delivery' && (
                   <p className="text-muted-foreground mt-1">
                     Repartidor: <span className="font-medium">{order.repartidor_first_name}</span>
@@ -233,13 +240,13 @@ export default function OrderTrackingPage() {
                 )}
                 {isDelivered && order.delivered_at && (
                   <p className="text-muted-foreground mt-1">
-                    Entregado el {format(new Date(order.delivered_at), "d 'de' MMMM 'a las' HH:mm", { locale: es })}
+                    Entregado el {formatOrderDate(order.delivered_at)}
                   </p>
                 )}
               </div>
 
               {/* Progress Steps */}
-              {!isCancelled && (
+              {!isCancelled && state !== 'unknown' && (
                 <div className="relative">
                   <div className="flex justify-between mb-2">
                     {STEPS.map((step, index) => {
@@ -273,7 +280,7 @@ export default function OrderTrackingPage() {
                   <div className="absolute top-4 left-4 right-4 h-0.5 bg-muted -z-0">
                     <motion.div
                       initial={false}
-                      animate={{ width: `${((currentStep - 1) / (STEPS.length - 1)) * 100}%` }}
+                      animate={{ width: `${Math.max(0, Math.min(100, ((currentStep - 1) / (STEPS.length - 1)) * 100))}%` }}
                       className="h-full bg-primary"
                       transition={{ duration: 0.5 }}
                     />
@@ -324,7 +331,7 @@ export default function OrderTrackingPage() {
                 <div>
                   <p className="text-sm text-muted-foreground">Fecha del pedido</p>
                   <p className="font-medium">
-                    {format(new Date(order.created_at), "d 'de' MMMM 'a las' HH:mm", { locale: es })}
+                    {undefined}
                   </p>
                 </div>
               </div>

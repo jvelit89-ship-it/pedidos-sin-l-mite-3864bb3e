@@ -9,6 +9,7 @@ import { OrderStatus, ORDER_STATUS_CONFIG, STATUS_TRANSITION_PERMISSIONS } from 
 import { useAuth } from '@/contexts/AuthContext';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useSalesNote } from '@/hooks/useSalesNote';
+import { trackingWhatsAppUrl } from '@/lib/publicOrderTracking';
 import { SalesNotePrint } from '@/components/SalesNotePrint';
 import { OrderReceiptButton } from '@/components/OrderReceiptButton';
 import { toast } from 'sonner';
@@ -533,10 +534,8 @@ export default function OrderDetailPage() {
                 <Button 
                   className="w-full gap-2 bg-[#25D366] hover:bg-[#22c35e] text-white"
                   onClick={() => {
-                    const url = `${window.location.origin}/track/${order.tracking_code}`;
-                    const message = `¡Hola ${order.customer_name}! 👋\n\n📦 Tu pedido está en camino.\n\n🔗 Puedes seguir el estado de tu pedido en tiempo real aquí:\n${url}\n\nCódigo de seguimiento: *${order.tracking_code}*\n\n¡Gracias por tu compra!`;
-                    const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
-                    window.open(whatsappUrl, '_blank');
+                    const whatsappUrl = trackingWhatsAppUrl(order.customer_name, order.tracking_code!, order.status, window.location.origin);
+                    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
                   }}
                 >
                   <MessageCircle className="w-4 h-4" />
