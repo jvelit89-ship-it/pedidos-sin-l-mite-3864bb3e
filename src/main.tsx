@@ -53,10 +53,10 @@ async function clearLegacyServiceWorkers() {
   if (!("serviceWorker" in navigator)) return;
 
   try {
-    const registrations = await navigator.serviceWorker.getRegistrations();
+    const registrations = (await navigator.serviceWorker.getRegistrations()).filter(r => ![r.active,r.waiting,r.installing].some(w=>w && new URL(w.scriptURL).pathname === '/track-push-sw.js'));
     if (registrations.length === 0) return;
 
-    const wasControlled = Boolean(navigator.serviceWorker.controller);
+    const wasControlled = Boolean(navigator.serviceWorker.controller && new URL(navigator.serviceWorker.controller.scriptURL).pathname !== '/track-push-sw.js');
     await Promise.all(registrations.map((registration) => registration.unregister()));
 
     if ("caches" in window) {

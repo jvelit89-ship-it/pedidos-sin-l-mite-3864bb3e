@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { TrackingPushControl } from '@/components/TrackingPushControl';
 import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { supabase } from '@/integrations/supabase/client';
@@ -31,6 +32,10 @@ interface OrderTracking {
   repartidor_first_name: string | null;
   customer_first_name: string;
   has_delivery_address: boolean;
+  delivery_date?: string | null;
+  repartidor_name?: string | null;
+  vehicle_plate?: string | null;
+  pickup?: boolean;
 }
 
 const STATUS_CONFIG = {
@@ -83,6 +88,8 @@ export default function OrderTrackingPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+  const previous = useRef<OrderTracking|null>(null);
+  const [notice,setNotice]=useState('');
 
   const fetchOrder = useCallback(async () => {
     if (!trackingCode) {
@@ -105,7 +112,12 @@ export default function OrderTrackingPage() {
         setError(typeof data?.error === 'string' ? data.error : 'No se encontró información del pedido');
         setOrder(null);
       } else {
-        setOrder(data as OrderTracking);
+        const next=data as OrderTracking;
+        const old=previous.current;
+        if(old&&old.tracking_code===next.tracking_code&&(old.status!==next.status||old.delivery_date!==next.delivery_date||old.repartidor_name!==next.repartidor_name||old.vehicle_plate!==next.vehicle_plate))setNotice('Tu pedido se ha actualizado. Revisa los datos de entrega.');
+        if(old?.tracking_code!==next.tracking_code)setNotice('');
+        previous.current=next;
+        setOrder(next);
         setError(null);
       }
     } catch (e) {
@@ -214,6 +226,7 @@ export default function OrderTrackingPage() {
       </div>
 
       <div className="max-w-lg mx-auto p-4 space-y-4 pb-safe">
+        {notice&&<div role="status" className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-primary">{notice}</div>}
         {/* Status Card */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -316,12 +329,12 @@ export default function OrderTrackingPage() {
                 </div>
               </div>
 
-              {order.has_delivery_address && (
+              {(order.has_delivery_address || order.pickup) && (
                 <div className="flex items-start gap-3">
                   <MapPin className="w-5 h-5 text-muted-foreground mt-0.5" />
                   <div>
                     <p className="text-sm text-muted-foreground">Entrega</p>
-                    <p className="font-medium">A domicilio</p>
+                    <p className="font-medium">{order.pickup?'Recojo en planta':'A domicilio'}</p>
                   </div>
                 </div>
               )}
@@ -331,13 +344,19 @@ export default function OrderTrackingPage() {
                 <div>
                   <p className="text-sm text-muted-foreground">Fecha del pedido</p>
                   <p className="font-medium">
-                    {undefined}
+                    {formatOrderDate(order.created_at)}
                   </p>
                 </div>
               </div>
+              <div className="flex items-start gap-3 rounded-lg bg-primary/5 p-3">
+                <Clock className="w-5 h-5 text-primary mt-0.5"/>
+                <div><p className="text-sm text-muted-foreground">Entrega programada</p><p className="font-bold text-primary">{order.delivery_date&&/^\d{4}-\d{2}-\d{2}$/.test(order.delivery_date)?new Intl.DateTimeFormat('es-PE',{dateStyle:'full',timeZone:'UTC'}).format(new Date(order.delivery_date+'T12:00:00Z')):'Por confirmar'}</p>{state==='backorder'&&<p className="text-xs text-muted-foreground">Sujeta a disponibilidad del producto.</p>}</div>
+              </div>
+              {!order.pickup&&!isCancelled&&<div className="flex items-start gap-3"><Truck className="w-5 h-5 text-muted-foreground mt-0.5"/><div><p className="text-sm text-muted-foreground">Repartidor asignado</p><p className="font-medium">{order.repartidor_name||order.repartidor_first_name||'Por asignar'}</p><p className="text-sm text-muted-foreground mt-2">Placa del vehículo</p><p className="font-mono font-semibold">{order.vehicle_plate||'Por confirmar'}</p></div></div>}
             </CardContent>
           </Card>
         </motion.div>
+        <TrackingPushControl code={order.tracking_code} terminal={isCancelled||isDelivered}/>
 
         {/* Actions */}
         <motion.div
