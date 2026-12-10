@@ -47,6 +47,15 @@
     {
       "path": "/api/fleet-soat",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/fleet-citv",
+      "schedule": "15 12 * * *"
     }
-  ]
+  ],
+  "functions": {
+    "api/fleet-citv.js": {
+      "maxDuration": 120
+    }
+  }
 }
