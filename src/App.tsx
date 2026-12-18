@@ -145,7 +145,7 @@ const App = () => {
                     <Route path="/maquila-admin" element={<MaquilaAdminPage />} />
                     <Route path="/customers-map" element={<CustomersMapPage />} />
                     <Route path="/vendedores" element={<VendedoresPage />} />
-                    <Route path="/seller-restricted" element={<RestrictedSellerPage />} />
+                    <Route path="/seller-restricted/:section?" element={<RestrictedSellerPage />} />
                     <Route path="/repartidores" element={<RepartidoresPage />} />
                     <Route path="/operarios" element={<OperariosPage />} />
                     <Route path="/commissions" element={<CommissionsPage />} />

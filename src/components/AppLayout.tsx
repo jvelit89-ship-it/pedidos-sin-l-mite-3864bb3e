@@ -1,6 +1,7 @@
 import { lazy, ReactNode, Suspense, useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { isRestrictedSellerRoute } from '@/types';
 import { OfflineBanner } from '@/components/SyncIndicator';
 import { AppFooter } from '@/components/AppFooter';
 import { Loader2 } from 'lucide-react';
@@ -53,7 +54,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   }
 
   if (!user) return null;
-  if (user.restrictedSeller) return location.pathname === '/seller-restricted' ? <main className="min-h-screen bg-background">{children}</main> : <SellerRestrictedRedirect />;
+  if (user.restrictedSeller && !isRestrictedSellerRoute(location.pathname)) return <SellerRestrictedRedirect />;
   if (user.role === 'calidad') return location.pathname === '/quality' ? <main className="min-h-screen bg-background pb-8">{children}</main> : <QualityRedirect />;
 
   if ((user.role==='admin'||user.role==='superadmin')&&location.pathname==='/quality'&&new URLSearchParams(location.search).has('previewAgent')) return <main className="min-h-screen bg-background pb-8">{children}</main>;
@@ -68,13 +69,13 @@ export function AppLayout({ children }: AppLayoutProps) {
           <ImpersonationBanner />
         </Suspense>
       )}
-      <OfflineBanner />
+      {!user.restrictedSeller && <OfflineBanner />}
       {user.role === 'repartidor' && (
         <Suspense fallback={null}>
           <RepartidorBlockOverlay />
         </Suspense>
       )}
-      {user.role === 'vendedor' && (
+      {user.role === 'vendedor' && !user.restrictedSeller && (
         <Suspense fallback={null}>
           <SellerDeliveryNotificationWatcher />
         </Suspense>
@@ -82,7 +83,7 @@ export function AppLayout({ children }: AppLayoutProps) {
       <Suspense fallback={null}>
         <DesktopSidebar collapsed={collapsed} onToggle={toggleSidebar} />
       </Suspense>
-      <main className={`pb-safe md:pb-0 transition-[margin] duration-200 ${collapsed?'md:ml-16':'md:ml-64'}`}>
+      <main className={`pb-safe md:pb-0 transition-[margin] duration-200 ${collapsed?'md:ml-16':'md:ml-64'} ${user.restrictedSeller?'pb-20 md:pb-0':''}`}>
         <div className="min-h-screen pb-8">
           {children}
         </div>
@@ -90,10 +91,10 @@ export function AppLayout({ children }: AppLayoutProps) {
       <Suspense fallback={null}>
         <BottomNavigation />
       </Suspense>
-      <Suspense fallback={null}>
+      {!user.restrictedSeller && <Suspense fallback={null}>
         <InternalChatDock />
-      </Suspense>
-      <AppFooter />
+      </Suspense>}
+      <AppFooter restricted={user.restrictedSeller} collapsed={collapsed} />
     </div>
   );
 }

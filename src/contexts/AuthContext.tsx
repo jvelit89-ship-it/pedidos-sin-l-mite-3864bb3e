@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { User as SupabaseUser, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { User, UserRole } from '@/types';
+import { User, UserRole, isRestrictedSellerRoute } from '@/types';
 
 interface AuthContextType {
   user: User | null;
@@ -274,7 +274,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const canAccessRoute = useCallback(
     (path: string): boolean => {
       if (!user) return false;
-      if (user.restrictedSeller) return path === '/seller-restricted';
+      if (user.restrictedSeller) return isRestrictedSellerRoute(path);
       if (user.role === 'calidad') return path === '/quality';
       if (path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com') return true;
       
