@@ -54,7 +54,7 @@ describe('Panel de vendedores restringidos', () => {
     expect(within(sidebar).queryByText('Inventario')).not.toBeInTheDocument();
     expect(within(sidebar).queryByText('Mapa Clientes')).not.toBeInTheDocument();
     fireEvent.click(within(sidebar).getByRole('link', { name: 'Mis clientes' }));
-    expect(await screen.findByRole('heading', { name: 'Registrar nuevo cliente' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Buscar cliente por DNI o RUC' })).toBeInTheDocument();
     expect(screen.getByText('Mi cliente de prueba')).toBeInTheDocument();
     fireEvent.click(within(sidebar).getByRole('link', { name: 'Mis pedidos' }));
     expect(await screen.findByRole('heading', { name: 'Registrar pedido' })).toBeInTheDocument();
@@ -62,6 +62,52 @@ describe('Panel de vendedores restringidos', () => {
     fireEvent.click(within(sidebar).getByRole('link', { name: 'Mis comisiones' }));
     expect(await screen.findByRole('heading', { name: 'Comisiones del mes' })).toBeInTheDocument();
     expect(rpc.mock.calls.every(([name]) => name === 'restricted_seller_home')).toBe(true);
+  });
+  it('verifica cliente existente y permite un pedido sin incorporarlo a la cartera', async () => {
+    rpc.mockResolvedValueOnce({ data: { customers: [], catalog: [{id:'water',name:'Agua',price:5}], orders:[],payments:[],commission_month:0,remaining_checks:30 }, error:null });
+    mount('/seller-restricted/customers');
+    await screen.findByRole('heading',{name:'Buscar cliente por DNI o RUC'});
+    rpc.mockResolvedValueOnce({ data:{status:'matched',customer:{id:'existing',name:'Cliente verificado externo',address:'Calle de prueba',customer_type:'minorista'}},error:null });
+    fireEvent.change(screen.getByLabelText('DNI o RUC'),{target:{value:'12345678'}});
+    fireEvent.change(screen.getByLabelText('Celular registrado'),{target:{value:'999123456'}});
+    fireEvent.click(screen.getByRole('button',{name:'Buscar cliente'}));
+    expect(await screen.findByText('Cliente verificado externo')).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith('restricted_lookup_customer',{p_document:'12345678',p_phone:'999123456'});
+    fireEvent.click(screen.getByRole('button',{name:'Registrar pedido'}));
+    expect(await screen.findByLabelText('Cliente registrado o verificado')).toHaveValue('existing');
+    fireEvent.change(screen.getByLabelText('Cantidad de Agua'),{target:{value:'2'}});
+    rpc.mockResolvedValueOnce({data:{ok:true,total:10},error:null});
+    fireEvent.click(screen.getByRole('button',{name:'Registrar pedido'}));
+    await waitFor(()=>expect(rpc).toHaveBeenCalledWith('restricted_create_order',expect.objectContaining({p_customer:'existing',p_items:[{product_id:'water',quantity:2}]})));
+    await waitFor(()=>expect(screen.queryByText('Cliente verificado externo')).not.toBeInTheDocument());
+  });
+  it('prellena el registro cuando el cliente es nuevo', async () => {
+    mount('/seller-restricted/orders');
+    await screen.findByRole('heading',{name:'Buscar cliente por DNI o RUC'});
+    rpc.mockResolvedValueOnce({data:{status:'new'},error:null});
+    fireEvent.change(screen.getByLabelText('DNI o RUC'),{target:{value:'12345678'}});
+    fireEvent.change(screen.getByLabelText('Celular registrado'),{target:{value:'999123456'}});
+    fireEvent.click(screen.getByRole('button',{name:'Buscar cliente'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Registrar nuevo cliente'}));
+    expect(await screen.findByRole('heading',{name:'Registrar nuevo cliente'})).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue('12345678').length).toBe(2);
+    expect(screen.getAllByDisplayValue('999123456').length).toBe(2);
+    fireEvent.change(screen.getByLabelText('Nombre o razón social'),{target:{value:'Nuevo cliente'}});
+    fireEvent.change(screen.getByLabelText('Dirección'),{target:{value:'Calle de prueba'}});
+    rpc.mockResolvedValueOnce({data:{ok:true,id:'new-client'},error:null});
+    fireEvent.click(screen.getByRole('button',{name:'Registrar cliente'}));
+    await waitFor(()=>expect(rpc).toHaveBeenCalledWith('restricted_register_customer',expect.objectContaining({p_document:'12345678',p_phone:'999123456',p_name:'Nuevo cliente'})));
+  });
+  it('no muestra datos ni abre registro si la verificación falla', async () => {
+    mount('/seller-restricted/customers');
+    await screen.findByRole('heading',{name:'Buscar cliente por DNI o RUC'});
+    rpc.mockResolvedValueOnce({data:{status:'blocked',message:'Datos no verificados'},error:null});
+    fireEvent.change(screen.getByLabelText('DNI o RUC'),{target:{value:'12345678'}});
+    fireEvent.change(screen.getByLabelText('Celular registrado'),{target:{value:'999123456'}});
+    fireEvent.click(screen.getByRole('button',{name:'Buscar cliente'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Datos no verificados');
+    expect(screen.queryByRole('heading',{name:'Registrar nuevo cliente'})).not.toBeInTheDocument();
+    expect(screen.queryByText('Cliente verificado')).not.toBeInTheDocument();
   });
   it.each(['/inventory', '/customers'])('bloquea entrada directa a %s', async path => {
     mount(path);
