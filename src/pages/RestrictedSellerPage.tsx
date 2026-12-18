@@ -8,8 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ShieldCheck, UserPlus, ShoppingCart, RefreshCw, MapPin, Coins, Users, Search } from 'lucide-react';
 import { toast } from 'sonner';
-type Client = {id: string; name: string; address: string; customer_type: string};
-type LookupResult = { status: 'matched'|'new'|'blocked'|'limited'|'invalid'; message?: string; customer?: Client };
+type Client = {id: string; name: string; address: string|null; customer_type: string};
+type LookupResult = { status: 'matched'|'new'|'blocked'|'limited'|'invalid'; message?: string; phone_verified?: boolean; customer?: Client };
 type Product = {id: string; name: string; price: number};
 type Order = {id: string; tracking_code: string; created_at: string; delivery_date: string; total: number; status: string};
 type Payment = {period_start: string; period_end: string; total_amount: number; status: string};
@@ -108,13 +108,13 @@ export default function RestrictedSellerPage() {
  const ownClients=home?.customers||[];
  const orderClients=verifiedClient&&!ownClients.some(c=>c.id===verifiedClient.id)?[verifiedClient,...ownClients]:ownClients;
  const lookupCard=<Card><CardContent className="p-4 md:p-6 space-y-4">
-   <div className="flex flex-wrap justify-between gap-2"><div><h2 className="font-semibold text-lg">Buscar cliente por DNI o RUC</h2><p className="text-sm text-muted-foreground">Para verificar un cliente existente, solicita su celular registrado.</p></div><span className="text-sm text-muted-foreground">{home?.remaining_checks ?? 0} verificaciones disponibles hoy</span></div>
+   <div className="flex flex-wrap justify-between gap-2"><div><h2 className="font-semibold text-lg">Buscar cliente por DNI o RUC</h2><p className="text-sm text-muted-foreground">Busca por el documento completo. El celular es opcional y permite consultar la dirección registrada.</p></div><span className="text-sm text-muted-foreground">{home?.remaining_checks ?? 0} verificaciones disponibles hoy</span></div>
    <form className="flex flex-col gap-3 md:flex-row md:items-end" onSubmit={lookupCustomer}>
      <div className="space-y-1 flex-1"><Label htmlFor="lookup-document">DNI o RUC</Label><Input id="lookup-document" required inputMode="numeric" maxLength={11} pattern="[0-9]{8}|[0-9]{11}" placeholder="8 u 11 dígitos" value={lookupDocument} disabled={looking||busy} onChange={e=>{clearLookup();setLookupDocument(e.target.value.replace(/\D/g,''));}}/></div>
-     <div className="space-y-1 flex-1"><Label htmlFor="lookup-phone">Celular registrado</Label><Input id="lookup-phone" required inputMode="tel" maxLength={9} pattern="9[0-9]{8}" placeholder="9 dígitos" value={lookupPhone} disabled={looking||busy} onChange={e=>{clearLookup();setLookupPhone(e.target.value.replace(/\D/g,''));}}/></div>
+     <div className="space-y-1 flex-1"><Label htmlFor="lookup-phone">Celular registrado (opcional)</Label><Input id="lookup-phone" inputMode="tel" maxLength={9} pattern="9[0-9]{8}" placeholder="9 dígitos" value={lookupPhone} disabled={looking||busy} onChange={e=>{clearLookup();setLookupPhone(e.target.value.replace(/\D/g,''));}}/></div>
      <Button type="submit" disabled={looking||busy||home?.remaining_checks===0}><Search className="h-4 w-4 mr-2"/>{looking?'Verificando...':'Buscar cliente'}</Button>
    </form>
-   {lookupResult?.status==='matched'&&verifiedClient&&<div className="border rounded-lg p-4 bg-green-50/70 dark:bg-green-950/20 space-y-2"><p className="text-sm font-medium text-green-700 dark:text-green-300"><ShieldCheck className="w-4 h-4 inline mr-1"/>Cliente verificado</p><p className="font-semibold">{verifiedClient.name}</p><p className="text-sm text-muted-foreground">{verifiedClient.address||'Dirección por coordinar'} · {verifiedClient.customer_type}</p><p className="text-xs text-muted-foreground">Validación para un pedido durante 15 minutos. No cambia el vendedor asignado.</p>{tab==='clients'&&<Button type="button" onClick={()=>{setClient(verifiedClient.id);setTab('orders');}}><ShoppingCart className="w-4 h-4 mr-2"/>Registrar pedido</Button>}</div>}
+   {lookupResult?.status==='matched'&&verifiedClient&&<div className="border rounded-lg p-4 bg-green-50/70 dark:bg-green-950/20 space-y-2"><p className="text-sm font-medium text-green-700 dark:text-green-300"><ShieldCheck className="w-4 h-4 inline mr-1"/>{lookupResult.phone_verified?'Cliente verificado':'Cliente encontrado'}</p><p className="font-semibold">{verifiedClient.name}</p><p className="text-sm text-muted-foreground">{lookupResult.phone_verified?(verifiedClient.address||'Dirección por coordinar'):'Se utilizará la dirección registrada, sin mostrarla'} · {verifiedClient.customer_type}</p><p className="text-xs text-muted-foreground">Validación para un pedido durante 15 minutos. No cambia el vendedor asignado.</p>{tab==='clients'&&<Button type="button" onClick={()=>{setClient(verifiedClient.id);setTab('orders');}}><ShoppingCart className="w-4 h-4 mr-2"/>Registrar pedido</Button>}</div>}
    {lookupResult?.status==='new'&&<div className="rounded-lg border bg-muted/40 p-4 space-y-2"><p className="font-medium">No hay coincidencias con los datos ingresados</p><p className="text-sm text-muted-foreground">Puedes registrar un cliente nuevo con estos datos.</p>{tab==='orders'&&<Button type="button" onClick={()=>setTab('clients')}><UserPlus className="w-4 h-4 mr-2"/>Registrar nuevo cliente</Button>}</div>}
    {lookupResult&&!['matched','new'].includes(lookupResult.status)&&<p role="alert" className="rounded-lg bg-destructive/5 text-destructive p-3 text-sm">{lookupResult.message||'No se pudo verificar al cliente. Consulta con administración.'}</p>}
  </CardContent></Card>;
@@ -143,7 +143,7 @@ export default function RestrictedSellerPage() {
      <div className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1"><Label htmlFor="new-customer-name">Nombre o razón social</Label><Input id="new-customer-name" required maxLength={200} value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
       <div className="space-y-1"><Label>DNI o RUC</Label><Input readOnly value={form.document}/></div>
-      <div className="space-y-1"><Label>Celular</Label><Input readOnly value={form.phone}/></div>
+      <div className="space-y-1"><Label htmlFor="new-customer-phone">Celular para nuevo cliente</Label><Input id="new-customer-phone" required inputMode="tel" maxLength={9} pattern="9[0-9]{8}" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value.replace(/\D/g,'')})}/></div>
       <div className="space-y-1"><Label>Tipo de cliente</Label><select className="w-full h-10 border rounded-md bg-background px-3 text-sm" value={form.type} onChange={e=>setForm({...form,type:e.target.value})}><option value="minorista">Minorista</option><option value="mayorista">Mayorista</option></select></div>
      </div>
      <div className="space-y-1"><Label htmlFor="new-customer-address">Dirección</Label><Input id="new-customer-address" required minLength={3} maxLength={500} value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></div>
