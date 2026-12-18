@@ -49,20 +49,20 @@ BEGIN
   WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relrowsecurity
   AND c.relname NOT IN ('profiles','user_roles','vendedores')
  LOOP
-  EXECUTE format('CREATE POLICY restricted_seller_isolation ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING (NOT public.is_restricted_seller(auth.uid())) WITH CHECK (NOT public.is_restricted_seller(auth.uid()))',r.relname);
+  EXECUTE format('CREATE POLICY restricted_seller_isolation ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING ((SELECT NOT public.is_restricted_seller(auth.uid()))) WITH CHECK ((SELECT NOT public.is_restricted_seller(auth.uid())))',r.relname);
  END LOOP;
 END $$;
 CREATE POLICY restricted_seller_own_profile ON public.profiles AS RESTRICTIVE FOR ALL TO authenticated
- USING (NOT public.is_restricted_seller(auth.uid()) OR user_id=auth.uid())
- WITH CHECK (NOT public.is_restricted_seller(auth.uid()));
+ USING ((SELECT NOT public.is_restricted_seller(auth.uid())) OR user_id=auth.uid())
+ WITH CHECK ((SELECT NOT public.is_restricted_seller(auth.uid())));
 CREATE POLICY restricted_seller_own_role ON public.user_roles AS RESTRICTIVE FOR ALL TO authenticated
- USING (NOT public.is_restricted_seller(auth.uid()) OR user_id=auth.uid())
- WITH CHECK (NOT public.is_restricted_seller(auth.uid()));
+ USING ((SELECT NOT public.is_restricted_seller(auth.uid())) OR user_id=auth.uid())
+ WITH CHECK ((SELECT NOT public.is_restricted_seller(auth.uid())));
 CREATE POLICY restricted_seller_own_identity ON public.vendedores AS RESTRICTIVE FOR ALL TO authenticated
- USING (NOT public.is_restricted_seller(auth.uid()) OR user_id=auth.uid())
- WITH CHECK (NOT public.is_restricted_seller(auth.uid()));
+ USING ((SELECT NOT public.is_restricted_seller(auth.uid())) OR user_id=auth.uid())
+ WITH CHECK ((SELECT NOT public.is_restricted_seller(auth.uid())));
 CREATE POLICY restricted_seller_no_storage ON storage.objects AS RESTRICTIVE FOR ALL TO authenticated
- USING (NOT public.is_restricted_seller(auth.uid())) WITH CHECK (NOT public.is_restricted_seller(auth.uid()));
+ USING ((SELECT NOT public.is_restricted_seller(auth.uid()))) WITH CHECK ((SELECT NOT public.is_restricted_seller(auth.uid())));
 
 -- Keep view's column type for compatibility; quantities are never publicly returned.
 CREATE OR REPLACE VIEW public.public_products_view AS
