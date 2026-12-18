@@ -67,9 +67,9 @@ describe('Panel de vendedores restringidos', () => {
     rpc.mockResolvedValueOnce({ data: { customers: [], catalog: [{id:'water',name:'Agua',price:5}], orders:[],payments:[],commission_month:0,remaining_checks:30 }, error:null });
     mount('/seller-restricted/customers');
     await screen.findByRole('heading',{name:'Buscar cliente por DNI o RUC'});
-    rpc.mockResolvedValueOnce({ data:{status:'matched',customer:{id:'existing',name:'Cliente verificado externo',address:'Calle de prueba',customer_type:'minorista'}},error:null });
+    rpc.mockResolvedValueOnce({ data:{status:'matched',phone_verified:true,customer:{id:'existing',name:'Cliente verificado externo',address:'Calle de prueba',customer_type:'minorista'}},error:null });
     fireEvent.change(screen.getByLabelText('DNI o RUC'),{target:{value:'12345678'}});
-    fireEvent.change(screen.getByLabelText('Celular registrado'),{target:{value:'999123456'}});
+    fireEvent.change(screen.getByLabelText('Celular registrado (opcional)'),{target:{value:'999123456'}});
     fireEvent.click(screen.getByRole('button',{name:'Buscar cliente'}));
     expect(await screen.findByText('Cliente verificado externo')).toBeInTheDocument();
     expect(rpc).toHaveBeenCalledWith('restricted_lookup_customer',{p_document:'12345678',p_phone:'999123456'});
@@ -81,12 +81,37 @@ describe('Panel de vendedores restringidos', () => {
     await waitFor(()=>expect(rpc).toHaveBeenCalledWith('restricted_create_order',expect.objectContaining({p_customer:'existing',p_items:[{product_id:'water',quantity:2}]})));
     await waitFor(()=>expect(screen.queryByText('Cliente verificado externo')).not.toBeInTheDocument());
   });
+  it('permite buscar solo por DNI/RUC, sin revelar la dirección, y permite preparar el pedido', async () => {
+    mount('/seller-restricted/customers');
+    await screen.findByRole('heading',{name:'Buscar cliente por DNI o RUC'});
+    rpc.mockResolvedValueOnce({data:{status:'matched',phone_verified:false,customer:{id:'existing',name:'Cliente encontrado sin celular',address:null,customer_type:'minorista'}},error:null});
+    fireEvent.change(screen.getByLabelText('DNI o RUC'),{target:{value:'12345678'}});
+    expect(screen.getByLabelText('Celular registrado (opcional)')).not.toBeRequired();
+    fireEvent.click(screen.getByRole('button',{name:'Buscar cliente'}));
+    expect(await screen.findByText('Cliente encontrado sin celular')).toBeInTheDocument();
+    expect(screen.getByText(/Se utilizará la dirección registrada/)).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith('restricted_lookup_customer',{p_document:'12345678',p_phone:''});
+    fireEvent.click(screen.getByRole('button',{name:'Registrar pedido'}));
+    expect(await screen.findByLabelText('Cliente registrado o verificado')).toHaveValue('existing');
+  });
+  it('permite completar el celular al registrar un cliente nuevo tras buscar solo por DNI', async () => {
+    mount('/seller-restricted/customers');
+    await screen.findByRole('heading',{name:'Buscar cliente por DNI o RUC'});
+    rpc.mockResolvedValueOnce({data:{status:'new'},error:null});
+    fireEvent.change(screen.getByLabelText('DNI o RUC'),{target:{value:'12345678'}});
+    fireEvent.click(screen.getByRole('button',{name:'Buscar cliente'}));
+    expect(await screen.findByRole('heading',{name:'Registrar nuevo cliente'})).toBeInTheDocument();
+    const phone=screen.getByLabelText('Celular para nuevo cliente');
+    expect(phone).toHaveValue('');
+    fireEvent.change(phone,{target:{value:'999123456'}});
+    expect(phone).toHaveValue('999123456');
+  });
   it('prellena el registro cuando el cliente es nuevo', async () => {
     mount('/seller-restricted/orders');
     await screen.findByRole('heading',{name:'Buscar cliente por DNI o RUC'});
     rpc.mockResolvedValueOnce({data:{status:'new'},error:null});
     fireEvent.change(screen.getByLabelText('DNI o RUC'),{target:{value:'12345678'}});
-    fireEvent.change(screen.getByLabelText('Celular registrado'),{target:{value:'999123456'}});
+    fireEvent.change(screen.getByLabelText('Celular registrado (opcional)'),{target:{value:'999123456'}});
     fireEvent.click(screen.getByRole('button',{name:'Buscar cliente'}));
     fireEvent.click(await screen.findByRole('button',{name:'Registrar nuevo cliente'}));
     expect(await screen.findByRole('heading',{name:'Registrar nuevo cliente'})).toBeInTheDocument();
@@ -103,7 +128,7 @@ describe('Panel de vendedores restringidos', () => {
     await screen.findByRole('heading',{name:'Buscar cliente por DNI o RUC'});
     rpc.mockResolvedValueOnce({data:{status:'blocked',message:'Datos no verificados'},error:null});
     fireEvent.change(screen.getByLabelText('DNI o RUC'),{target:{value:'12345678'}});
-    fireEvent.change(screen.getByLabelText('Celular registrado'),{target:{value:'999123456'}});
+    fireEvent.change(screen.getByLabelText('Celular registrado (opcional)'),{target:{value:'999123456'}});
     fireEvent.click(screen.getByRole('button',{name:'Buscar cliente'}));
     expect(await screen.findByRole('alert')).toHaveTextContent('Datos no verificados');
     expect(screen.queryByRole('heading',{name:'Registrar nuevo cliente'})).not.toBeInTheDocument();
