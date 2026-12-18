@@ -14,6 +14,7 @@ interface CreateTeamUserRequest {
   role: 'vendedor' | 'repartidor' | 'operario';
   zone?: string;
   active: boolean;
+  restricted_access?: boolean;
 }
 
 serve(async (req: Request) => {
@@ -69,7 +70,7 @@ serve(async (req: Request) => {
       throw new Error('Admin has no company assigned');
     }
 
-    const { email, password, name, phone, role, zone, active }: CreateTeamUserRequest = await req.json();
+    const { email, password, name, phone, role, zone, active, restricted_access }: CreateTeamUserRequest = await req.json();
 
     console.log(`Creating ${role} user: ${email}`);
 
@@ -136,6 +137,7 @@ serve(async (req: Request) => {
           email,
           phone,
           active,
+          restricted_access: restricted_access !== false,
           company_id: adminProfile.company_id,
         })
         .select()

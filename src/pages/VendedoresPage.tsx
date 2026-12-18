@@ -32,6 +32,7 @@ export default function VendedoresPage() {
     phone: '',
     password: '',
     active: true,
+    restricted_access: true,
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -40,12 +41,14 @@ export default function VendedoresPage() {
 
     try {
       if (selectedVendedor) {
-        await updateVendedor(selectedVendedor.id, {
+        const saved = await updateVendedor(selectedVendedor.id, {
           name: formData.name,
           email: formData.email,
           phone: formData.phone,
           active: formData.active,
+          restricted_access: formData.restricted_access,
         });
+        if (!saved) return;
         
         // If password is provided and user has a linked auth account, update it
         if (formData.password && selectedVendedor.user_id) {
@@ -62,13 +65,15 @@ export default function VendedoresPage() {
           setIsSubmitting(false);
           return;
         }
-        await createVendedor({
+        const created = await createVendedor({
           name: formData.name,
           email: formData.email,
           phone: formData.phone,
           password: formData.password,
           active: formData.active,
+          restricted_access: formData.restricted_access,
         });
+        if (!created) return;
       }
       handleCloseDialog();
     } catch (error) {
@@ -90,7 +95,7 @@ export default function VendedoresPage() {
   const handleCloseDialog = () => {
     setIsDialogOpen(false);
     setSelectedVendedor(null);
-    setFormData({ name: '', email: '', phone: '', password: '', active: true });
+    setFormData({ name: '', email: '', phone: '', password: '', active: true, restricted_access: true });
     setShowPassword(false);
   };
 
@@ -113,6 +118,7 @@ export default function VendedoresPage() {
       phone: vendedor.phone || '',
       password: '',
       active: vendedor.active ?? true,
+      restricted_access: vendedor.restricted_access ?? false,
     });
     setIsDialogOpen(true);
   };
@@ -224,6 +230,13 @@ export default function VendedoresPage() {
                   onCheckedChange={(checked) => setFormData({ ...formData, active: checked })}
                 />
               </div>
+              <div className="rounded-lg border p-3 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <Label>Vendedor restringido</Label>
+                  <Switch checked={formData.restricted_access} onCheckedChange={restricted_access => setFormData({...formData,restricted_access})} />
+                </div>
+                <p className="text-xs text-muted-foreground">{formData.restricted_access ? 'Solo nuevos clientes propios y pedidos propios. Sin stock, cartera general ni reportes de terceros.' : 'Acceso normal de vendedor. Otórgalo solo a personal autorizado.'}</p>
+              </div>
               <Button type="submit" className="w-full" disabled={isSubmitting}>
                 {isSubmitting ? 'Guardando...' : selectedVendedor ? t.save : t.create}
               </Button>
@@ -283,6 +296,7 @@ export default function VendedoresPage() {
                         </span>
                       </div>
                       <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+                        {v.restricted_access && <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-amber-800 text-xs">Restringido</span>}
                         <div className="flex items-center gap-2">
                           <Mail className="w-3.5 h-3.5" />
                           <span className="truncate">{v.email}</span>

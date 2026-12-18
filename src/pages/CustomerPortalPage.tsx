@@ -50,6 +50,7 @@ export default function CustomerPortalPage() {
   
   const [trackingCode, setTrackingCode] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [documentId,setDocumentId]=useState('');
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
@@ -62,7 +63,7 @@ export default function CustomerPortalPage() {
   };
 
   const handleSearchByPhone = async () => {
-    if (!phoneNumber.trim()) return;
+    if (!/^9[0-9]{8}$/.test(phoneNumber.trim()) || !/^([0-9]{8}|[0-9]{11})$/.test(documentId)) return;
     
     setLoading(true);
     setSearched(true);
@@ -70,7 +71,7 @@ export default function CustomerPortalPage() {
     try {
       // Use secure Edge Function instead of direct database access
       const { data, error } = await supabase.functions.invoke('get-customer-orders', {
-        body: { phone: phoneNumber.trim() }
+        body: { phone: phoneNumber.trim(),documentId }
       });
 
       if (error) {
@@ -160,11 +161,12 @@ export default function CustomerPortalPage() {
               <CardHeader>
                 <CardTitle className="text-lg">Historial de Pedidos</CardTitle>
                 <CardDescription>
-                  Busca tus pedidos por número de teléfono
+                  Consulta tus pedidos con tu DNI/RUC y celular registrado
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
+                  <Input inputMode="numeric" aria-label="DNI o RUC" placeholder="DNI o RUC" maxLength={11} value={documentId} onChange={e=>setDocumentId(e.target.value.replace(/\D/g,''))}/>
                   <div className="relative">
                     <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                     <Input
@@ -178,7 +180,7 @@ export default function CustomerPortalPage() {
                   <Button 
                     onClick={handleSearchByPhone} 
                     className="w-full"
-                    disabled={!phoneNumber.trim() || loading}
+                    disabled={!/^9[0-9]{8}$/.test(phoneNumber.trim()) || !/^([0-9]{8}|[0-9]{11})$/.test(documentId) || loading}
                   >
                     {loading ? (
                       <>

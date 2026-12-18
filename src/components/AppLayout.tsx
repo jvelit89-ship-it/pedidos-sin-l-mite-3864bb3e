@@ -26,6 +26,7 @@ interface AppLayoutProps {
   children: ReactNode;
 }
 
+function SellerRestrictedRedirect(){const navigate=useNavigate();useEffect(()=>{navigate('/seller-restricted',{replace:true});},[navigate]);return null;}
 function QualityRedirect(){const navigate=useNavigate();useEffect(()=>{navigate('/quality',{replace:true});},[navigate]);return null;}
 
 export function AppLayout({ children }: AppLayoutProps) {
@@ -52,6 +53,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   }
 
   if (!user) return null;
+  if (user.restrictedSeller) return location.pathname === '/seller-restricted' ? <main className="min-h-screen bg-background">{children}</main> : <SellerRestrictedRedirect />;
   if (user.role === 'calidad') return location.pathname === '/quality' ? <main className="min-h-screen bg-background pb-8">{children}</main> : <QualityRedirect />;
 
   if ((user.role==='admin'||user.role==='superadmin')&&location.pathname==='/quality'&&new URLSearchParams(location.search).has('previewAgent')) return <main className="min-h-screen bg-background pb-8">{children}</main>;

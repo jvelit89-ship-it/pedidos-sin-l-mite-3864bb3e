@@ -20,6 +20,16 @@ serve(async (req) => {
 
     const body = await req.json();
     const action = body.action as string;
+    // The edge proxy provides the originating IP when available. The database
+    // also enforces an independent per-document limit.
+    const ip = (req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "unknown").split(",")[0].trim();
+    const verify = async (companyId: string, documentId: string, phone: string) => {
+      const { data, error } = await supabase.rpc("public_checkout_verify", {
+        p_company: companyId, p_document: documentId, p_phone: phone, p_ip: ip,
+      });
+      if (error || !data?.allowed) return { allowed: false, customer_id: null };
+      return { allowed: true, customer_id: data.customer_id as string | null };
+    };
 
     // -------------------- INIT --------------------
     if (action === "init") {
@@ -40,7 +50,7 @@ serve(async (req) => {
         supabase.from("companies").select("id, name").eq("id", companyId).maybeSingle(),
         supabase
           .from("products")
-          .select("id, name, price, stock, image_url")
+          .select("id, name, price, image_url")
           .eq("company_id", companyId)
           .eq("product_type", "final"),
         supabase
@@ -65,63 +75,27 @@ serve(async (req) => {
       });
     }
 
-    // -------------------- LOOKUP --------------------
+    // A document alone must never reveal the customer's existence or profile.
     if (action === "lookup") {
       const documentId = String(body.documentId || "").trim();
-      const companyId = body.companyId as string;
-      if (!documentId || !companyId) {
-        return json({ error: "documentId and companyId required" }, 400);
-      }
-
-      const { data: customer } = await supabase
-        .from("customers")
-        .select(
-          "id, name, document_id, phone, address, customer_type, business_name",
-        )
-        .eq("document_id", documentId)
-        .eq("company_id", companyId)
-        .maybeSingle();
-
-      if (!customer) return json({ customer: null, prices: [] });
-
-      const [{ data: prices }, { data: loyalty }, { data: lastOrder }] = await Promise.all([
-        supabase
-          .from("customer_product_prices")
-          .select("product_id, unit_price")
-          .eq("customer_id", customer.id)
-          .eq("is_active", true),
-        supabase
-          .from("customer_loyalty_accounts")
-          .select("points_balance, lifetime_points_earned, lifetime_spend, delivered_online_orders")
-          .eq("customer_id", customer.id)
-          .maybeSingle(),
-        supabase
-          .from("orders")
-          .select("id, total, created_at, order_items(product_id, product_name, quantity)")
-          .eq("customer_id", customer.id)
-          .neq("status", "cancelled")
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+      const companyId = String(body.companyId || "");
+      const phone = String(body.phone || "").trim();
+      const empty = { verified: false, customer: null, prices: [], loyalty: null, lastOrder: null };
+      if (!companyId || !/^([0-9]{8}|[0-9]{11})$/.test(documentId) || !/^9[0-9]{8}$/.test(phone)) return json(empty);
+      const checked = await verify(companyId, documentId, phone);
+      if (!checked.allowed || !checked.customer_id) return json(empty);
+      const [{ data: prices }, { data: loyalty }] = await Promise.all([
+        supabase.from("customer_product_prices").select("product_id,unit_price")
+          .eq("customer_id", checked.customer_id).eq("company_id", companyId).eq("is_active", true),
+        supabase.from("customer_loyalty_accounts").select("points_balance,lifetime_spend")
+          .eq("customer_id", checked.customer_id).maybeSingle(),
       ]);
-
       const points = Number(loyalty?.points_balance || 0);
-      const lifetimeSpend = Number(loyalty?.lifetime_spend || 0);
-      const level = lifetimeSpend >= 5000 ? "Oro" : lifetimeSpend >= 2000 ? "Plata" : "Bronce";
-      const nextRewardPoints = points < 50 ? 50 : points < 100 ? 100 : null;
-
+      const spend = Number(loyalty?.lifetime_spend || 0);
       return json({
-        customer,
-        prices: prices ?? [],
-        loyalty: {
-          points,
-          lifetimePoints: Number(loyalty?.lifetime_points_earned || 0),
-          lifetimeSpend,
-          deliveredOnlineOrders: Number(loyalty?.delivered_online_orders || 0),
-          level,
-          nextRewardPoints,
-        },
-        lastOrder: lastOrder ?? null,
+        verified: true, customer: null, prices: prices || [],
+        loyalty: { points, level: spend >= 5000 ? "Oro" : spend >= 2000 ? "Plata" : "Bronce" },
+        lastOrder: null,
       });
     }
 
@@ -155,7 +129,7 @@ serve(async (req) => {
         }>;
       };
 
-      if (!companyId || !documentId || !items?.length) {
+      if (!companyId || !documentId || !Array.isArray(items) || !items.length || items.length > 30 || !["dni","ruc"].includes(documentType)) {
         return json({ error: "Datos incompletos" }, 400);
       }
       // Basic input validation
@@ -169,39 +143,26 @@ serve(async (req) => {
       const safePhone = String(phone || "").slice(0, 20);
       const safeAddress = String(address || "").slice(0, 500);
 
-      // Upsert customer
-      const { data: existing } = await supabase
-        .from("customers")
-        .select("id")
-        .eq("document_id", documentId)
-        .eq("company_id", companyId)
-        .maybeSingle();
-
+      if (!safeName.trim() || !safeAddress.trim() || !/^9[0-9]{8}$/.test(safePhone)) return json({ error: "Completa tus datos de contacto" }, 400);
+      if (items.some(i => !Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > 9999) ||
+          new Set(items.map(i => i.product_id)).size !== items.length) return json({ error: "Cantidades inválidas" }, 400);
+      const checked = await verify(companyId, documentId, safePhone);
+      if (!checked.allowed) return json({ error: "No pudimos validar los datos. Intenta más tarde o comunícate con administración." }, 400);
+      const { data: existing, error: existingError } = await supabase.from("customers")
+        .select("id").eq("document_id", documentId).eq("company_id", companyId).maybeSingle();
+      if (existingError) return json({error:"No se pudo validar el pedido"},400);
+      // Never overwrite a master customer record from an unauthenticated checkout.
+      if (existing && existing.id !== checked.customer_id) return json({error:"No pudimos validar los datos. Verifica el documento y celular registrado o comunícate con administración."},400);
+      if (Number(redeemPoints || 0)>0 && !checked.customer_id) return json({error:"Verifica tu documento y celular para aplicar recompensas."},400);
       let customerId: string;
       if (existing) {
         customerId = existing.id;
-        await supabase
-          .from("customers")
-          .update({
-            name: safeName,
-            phone: safePhone,
-            address: safeAddress,
-          })
-          .eq("id", customerId);
       } else {
-        const { data: created, error: cErr } = await supabase
-          .from("customers")
-          .insert({
-            company_id: companyId,
-            document_id: documentId,
-            name: safeName,
-            phone: safePhone,
-            address: safeAddress,
-            customer_type: documentType === "ruc" ? "mayorista" : "minorista",
-          })
-          .select("id")
-          .single();
-        if (cErr) return json({ error: cErr.message }, 400);
+        const { data: created, error: cErr } = await supabase.from("customers").insert({
+          company_id: companyId, document_id: documentId, name: safeName, phone: safePhone,
+          address: safeAddress, customer_type: documentType === "ruc" ? "mayorista" : "minorista",
+        }).select("id").single();
+        if (cErr || !created) return json({error:"No se pudo registrar el pedido. Verifica los datos."},400);
         customerId = created.id;
       }
 
@@ -211,7 +172,8 @@ serve(async (req) => {
         .from("products")
         .select("id, name, price")
         .in("id", productIds)
-        .eq("company_id", companyId);
+        .eq("company_id", companyId)
+        .eq("product_type", "final");
       if (!prods || prods.length !== productIds.length) {
         return json({ error: "Producto inválido" }, 400);
       }
@@ -284,6 +246,7 @@ serve(async (req) => {
         };
       });
       const total = safeItems.reduce((a, it) => a + it.total, 0);
+      if (safeItems.some((row, index) => Math.abs(row.unit_price - Number(items[index].unit_price)) > 0.005 || !Number.isFinite(Number(items[index].unit_price)))) return json({error:"Las tarifas cambiaron. Regresa al paso de datos y vuelve a validar antes de confirmar."},409);
 
       let vendedorName = "Directo de Fábrica";
       if (!isFactoryDirect && vendedorId) {
@@ -312,7 +275,7 @@ serve(async (req) => {
         })
         .select("id, tracking_code")
         .single();
-      if (oErr) return json({ error: oErr.message }, 400);
+      if (oErr) return json({ error: "No se pudo registrar el pedido" }, 400);
 
       const itemsWithOrder = safeItems.map((it) => ({
         ...it,
@@ -321,7 +284,7 @@ serve(async (req) => {
       const { error: iErr } = await supabase
         .from("order_items")
         .insert(itemsWithOrder);
-      if (iErr) return json({ error: iErr.message }, 400);
+      if (iErr) { await supabase.from("orders").delete().eq("id",order.id); return json({ error: "No se pudo registrar el detalle del pedido" }, 400); }
 
       let loyaltyDiscount = 0;
       const requestedRedeemPoints = Number(redeemPoints || 0);
@@ -367,7 +330,7 @@ serve(async (req) => {
         trackingCode: order.tracking_code,
         total: Number(finalOrder?.total ?? total),
         loyaltyDiscount,
-        pointsRemaining: Number(loyaltyAfter?.points_balance || 0),
+        pointsRemaining: checked.customer_id ? Number(loyaltyAfter?.points_balance || 0) : null,
         projectedPoints: Math.max(0, Math.floor(Number(finalOrder?.total ?? total) / 5)),
       });
     }

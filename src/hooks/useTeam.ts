@@ -12,6 +12,7 @@ interface CreateTeamUserParams {
   role: 'vendedor' | 'repartidor' | 'operario';
   zone?: string;
   active: boolean;
+  restricted_access?: boolean;
 }
 
 interface Vendedor {
@@ -20,6 +21,7 @@ interface Vendedor {
   email: string | null;
   phone: string | null;
   active: boolean | null;
+  restricted_access?: boolean;
   user_id: string | null;
   company_id: string;
   created_at: string;
@@ -528,7 +530,7 @@ export function useTeam() {
     vendedores: vendedoresHook.vendedores,
     repartidores: repartidoresHook.repartidores,
     loading: vendedoresHook.loading || repartidoresHook.loading,
-    createVendedor: async (data: { name: string; email: string; phone: string; password: string; active: boolean }) => {
+    createVendedor: async (data: { name: string; email: string; phone: string; password: string; active: boolean; restricted_access?: boolean }) => {
       return createTeamUser({ ...data, role: 'vendedor' });
     },
     updateVendedor: vendedoresHook.updateVendedor,

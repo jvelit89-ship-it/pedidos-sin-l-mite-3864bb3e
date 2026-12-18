@@ -20,7 +20,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { phone } = await req.json();
+    const { phone, documentId } = await req.json();
 
     // Validate phone number
     if (!phone || typeof phone !== 'string') {
@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
     const cleanPhone = phone.trim().replace(/\D/g, '');
     
     // Validate phone format (9 digits for Peru)
-    if (cleanPhone.length < 9) {
+    if (!/^9[0-9]{8}$/.test(cleanPhone) || !/^([0-9]{8}|[0-9]{11})$/.test(String(documentId||''))) {
       return new Response(
         JSON.stringify({ error: 'Formato de teléfono inválido' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -45,11 +45,15 @@ Deno.serve(async (req) => {
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
+    const company = '00000000-0000-0000-0000-000000000001';
+    const ip=(req.headers.get('x-forwarded-for')||req.headers.get('x-real-ip')||'unknown').split(',')[0].trim();
+    const {data: verified,error: verificationError}=await supabase.rpc('public_checkout_verify',{p_company:company,p_document:documentId,p_phone:cleanPhone,p_ip:ip});
+    if(verificationError||!verified?.allowed||!verified?.customer_id) return new Response(JSON.stringify({orders:[]}),{status:200,headers:{...corsHeaders,'Content-Type':'application/json'}});
     // Query orders with minimal data - NO customer name, address, phone, or total exposed
     const { data: orders, error } = await supabase
       .from('orders')
-      .select('id, tracking_code, status, created_at, delivered_at, customer_phone')
-      .eq('customer_phone', cleanPhone)
+      .select('id, tracking_code, status, created_at, delivered_at')
+      .eq('customer_id',verified.customer_id).eq('company_id',company)
       .order('created_at', { ascending: false })
       .limit(20);
 
