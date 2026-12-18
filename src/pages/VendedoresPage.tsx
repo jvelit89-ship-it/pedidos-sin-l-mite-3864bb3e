@@ -312,7 +312,7 @@ export default function VendedoresPage() {
                         </span>
                       </div>
                       <div className="mt-2 space-y-1 text-sm text-muted-foreground">
-                        {v.restricted_access && <div className="flex flex-wrap gap-1 items-center"><span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-amber-800 text-xs">Restringido</span><span className="text-xs">{checks[v.id]?.total||0}/30 verificaciones hoy</span>{(checks[v.id]?.blocked||0)>=5&&<span className="text-xs font-medium text-destructive">Alerta: {checks[v.id].blocked} rechazadas</span>}</div>
+                        {v.restricted_access && <div className="flex flex-wrap gap-1 items-center"><span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-amber-800 text-xs">Restringido</span><span className="text-xs">{checks[v.id]?.total||0}/30 verificaciones hoy</span>{(checks[v.id]?.blocked||0)>=5&&<span className="text-xs font-medium text-destructive">Alerta: {checks[v.id].blocked} rechazadas</span>}</div>}
                         <div className="flex items-center gap-2">
                           <Mail className="w-3.5 h-3.5" />
                           <span className="truncate">{v.email}</span>
