@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ShieldCheck, UserPlus, ShoppingCart, LogOut, RefreshCw, MapPin, Coins } from 'lucide-react';
+import { ShieldCheck, UserPlus, ShoppingCart, RefreshCw, MapPin, Coins, Users } from 'lucide-react';
 import { toast } from 'sonner';
 type Client = {id: string; name: string; address: string; customer_type: string};
 type Product = {id: string; name: string; price: number};
@@ -17,12 +18,15 @@ const today = () => new Date(Date.now()-5*3600000).toISOString().slice(0,10);
 const statuses: Record<string,string>={recibido:'Recibido',preparation:'En preparación',ready:'Listo',delivery:'En reparto',delivered:'Entregado',cancelled:'Cancelado'};
 const empty = {name:'',document:'',phone:'',address:'',type:'minorista',lat:'',lng:''};
 export default function RestrictedSellerPage() {
- const {user,logout}=useAuth();
+ const {user}=useAuth();
+ const {pathname}=useLocation();
+ const navigate=useNavigate();
  const [home,setHome]=useState<Home|null>(null);
  const [loading,setLoading]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
- const [tab,setTab]=useState<'clients'|'orders'|'payments'>('clients');
+ const tab = pathname.endsWith('/customers') ? 'clients' : pathname.endsWith('/orders') ? 'orders' : pathname.endsWith('/commissions') ? 'payments' : 'dashboard';
+ const setTab = (next: 'clients'|'orders'|'payments'|'dashboard') => navigate(next==='dashboard'?'/seller-restricted':next==='clients'?'/seller-restricted/customers':next==='orders'?'/seller-restricted/orders':'/seller-restricted/commissions');
  const [form,setForm]=useState(empty);
  const [client,setClient]=useState('');
  const [date,setDate]=useState(today());
@@ -63,14 +67,23 @@ export default function RestrictedSellerPage() {
   finally{setBusy(false);void reload();}
  };
  if(!user?.restrictedSeller)return <div className="p-6 text-center">Acceso no autorizado.</div>;
- return <div className="max-w-4xl mx-auto px-4 py-6 md:py-10 space-y-5">
-   <header className="flex items-center justify-between gap-3"><div className="flex items-center gap-3"><ShieldCheck className="h-8 w-8 text-primary"/><div><h1 className="text-2xl font-bold">Ventas</h1><p className="text-sm text-muted-foreground">{user.name}</p></div></div><Button variant="outline" onClick={()=>void logout()}><LogOut className="h-4 w-4 mr-2"/>Salir</Button></header>
-   <div className="flex flex-wrap gap-2">
-     <Button variant={tab==='clients'?'default':'outline'} onClick={()=>setTab('clients')}><UserPlus className="w-4 h-4 mr-2"/>Clientes nuevos</Button>
-     <Button variant={tab==='orders'?'default':'outline'} onClick={()=>setTab('orders')}><ShoppingCart className="w-4 h-4 mr-2"/>Mis pedidos</Button>
-     <Button variant={tab==='payments'?'default':'outline'} onClick={()=>setTab('payments')}><Coins className="w-4 h-4 mr-2"/>Mis comisiones</Button>
-     <Button variant="ghost" size="icon" aria-label="Actualizar" disabled={loading} onClick={()=>void reload()}><RefreshCw className={loading?'w-4 h-4 animate-spin':'w-4 h-4'}/></Button>
-   </div>
+ const title=tab==='clients'?'Mis clientes':tab==='orders'?'Mis pedidos':tab==='payments'?'Mis comisiones':'Dashboard';
+ return <div className="p-4 md:p-6 space-y-5">
+   <header className="flex items-center justify-between gap-3"><h1 className="text-2xl font-bold">{title}</h1><Button variant="outline" disabled={loading} onClick={()=>void reload()}><RefreshCw className={loading?'w-4 h-4 animate-spin mr-2':'w-4 h-4 mr-2'}/>Actualizar</Button></header>
+   {home&&tab==='dashboard'&&<>
+     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+       {[
+         {label:'Mis pedidos recientes',value:home.orders.length,Icon:ShoppingCart,style:'bg-primary/10 text-primary',action:'orders'},
+         {label:'Mis clientes recientes',value:home.customers.length,Icon:Users,style:'bg-sky-100 text-sky-700',action:'clients'},
+         {label:'Comisiones del mes',value:fmt(home.commission_month),Icon:Coins,style:'bg-green-100 text-green-700',action:'payments'},
+         {label:'Verificaciones disponibles hoy',value:home.remaining_checks,Icon:ShieldCheck,style:'bg-amber-100 text-amber-700',action:'clients'}
+       ].map(({label,value,Icon,style,action})=><button type="button" key={label} onClick={()=>setTab(action as 'clients'|'orders'|'payments')} className="text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+         <Card className="h-full hover:border-primary/50 transition-colors"><CardContent className="p-4 flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm text-muted-foreground">{label}</p><p className="text-2xl font-bold mt-1 break-words">{value}</p></div><div className={'p-3 rounded-xl shrink-0 '+style}><Icon className="w-5 h-5"/></div></CardContent></Card>
+       </button>)}
+     </div>
+     <Card><CardContent className="p-4 md:p-6 flex flex-wrap gap-3 items-center"><h2 className="font-semibold mr-auto">Acciones rápidas</h2><Button onClick={()=>setTab('clients')}><UserPlus className="w-4 h-4 mr-2"/>Nuevo cliente</Button><Button variant="outline" onClick={()=>setTab('orders')}><ShoppingCart className="w-4 h-4 mr-2"/>Nuevo pedido</Button></CardContent></Card>
+     <Card><CardContent className="p-4 md:p-6 space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Mis últimos pedidos</h2><Button variant="ghost" size="sm" onClick={()=>setTab('orders')}>Ver mis pedidos</Button></div>{home.orders.length?home.orders.slice(0,5).map(o=><div key={o.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center border-b py-2 gap-3 text-sm"><div className="min-w-0"><p className="font-medium break-all">{o.tracking_code||o.id.slice(0,8)}</p><p className="text-muted-foreground">{o.delivery_date||'Fecha por coordinar'}</p></div><span>{statuses[o.status]||o.status}</span><span className="font-medium">{fmt(o.total)}</span></div>):<p className="text-sm text-muted-foreground">Aún no tienes pedidos.</p>}</CardContent></Card>
+   </>}
    {error&&<p role="alert" className="text-destructive">{error}</p>}
    {loading&&!home&&<p className="text-muted-foreground">Cargando...</p>}
    {home&&tab==='clients'&&<Card><CardContent className="p-4 md:p-6 space-y-4"><div className="flex flex-wrap justify-between items-center gap-2"><h2 className="font-semibold text-lg">Registrar nuevo cliente</h2><span className="text-sm text-muted-foreground">{home.remaining_checks} verificaciones disponibles hoy</span></div>

@@ -306,3 +306,12 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/settings', label: 'Ajustes', labelEn: 'Settings', icon: 'Settings', roles: ['superadmin', 'admin', 'vendedor', 'repartidor', 'operario'] },
   { path: '/manual', label: 'Manual', labelEn: 'Manual', icon: 'BookOpen', roles: ['superadmin', 'admin', 'vendedor', 'repartidor', 'operario'] },
 ];
+
+// Keep the restricted seller's permitted routes independent from the normal seller menu.
+export const RESTRICTED_SELLER_NAV_ITEMS: NavItem[] = [
+  { path: '/seller-restricted', label: 'Dashboard', labelEn: 'Dashboard', icon: 'LayoutDashboard', roles: ['vendedor'] },
+  { path: '/seller-restricted/orders', label: 'Mis pedidos', labelEn: 'My orders', icon: 'ShoppingCart', roles: ['vendedor'] },
+  { path: '/seller-restricted/customers', label: 'Mis clientes', labelEn: 'My customers', icon: 'Users', roles: ['vendedor'] },
+  { path: '/seller-restricted/commissions', label: 'Mis comisiones', labelEn: 'My commissions', icon: 'DollarSign', roles: ['vendedor'] },
+];
+export const isRestrictedSellerRoute = (path: string) => RESTRICTED_SELLER_NAV_ITEMS.some(item => item.path === path);
