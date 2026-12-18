@@ -44,6 +44,7 @@ export interface User {
   companyId?: string | null; // For multi-tenancy
   repartidorId?: string | null; // ID in repartidores table
   vendedorId?: string | null; // ID in vendedores table
+  restrictedSeller?: boolean;
   operarioId?: string | null; // ID in operarios table
 }
 

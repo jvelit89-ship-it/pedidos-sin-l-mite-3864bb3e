@@ -89,6 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Fetch role-specific IDs
         let repartidorId: string | null = null;
         let vendedorId: string | null = null;
+        let restrictedSeller = false;
         let operarioId: string | null = null;
         
         if (role === 'repartidor') {
@@ -99,12 +100,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             .maybeSingle();
           repartidorId = repartidorData?.id || null;
         } else if (role === 'vendedor') {
-          const { data: vendedorData } = await supabase
+          const { data: vendedorData, error: vendedorError } = await (supabase as any)
             .from('vendedores')
-            .select('id')
+            .select('id,restricted_access')
             .eq('user_id', userId)
             .maybeSingle();
           vendedorId = vendedorData?.id || null;
+          // Fail closed if the access level cannot be read.
+          restrictedSeller = !!vendedorError || vendedorData?.restricted_access === true;
         } else if (role === 'operario') {
           const { data: operarioData } = await supabase
             .from('operarios')
@@ -122,6 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           companyId: profileData.company_id,
           repartidorId,
           vendedorId,
+          restrictedSeller,
           operarioId,
         });
         loadedProfileUserIdRef.current = userId;
@@ -270,6 +274,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const canAccessRoute = useCallback(
     (path: string): boolean => {
       if (!user) return false;
+      if (user.restrictedSeller) return path === '/seller-restricted';
       if (user.role === 'calidad') return path === '/quality';
       if (path === '/fleet' && user.email?.toLowerCase() === 'jvelit89@gmail.com') return true;
       
@@ -290,7 +295,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = user?.role === 'admin';
   const isSuperAdmin = user?.role === 'superadmin';
   const isOperario = user?.role === 'operario';
-  const canEditCustomers = user?.role === 'admin' || user?.role === 'vendedor';
+  const canEditCustomers = user?.role === 'admin' || (user?.role === 'vendedor' && !user?.restrictedSeller);
 
   return (
     <AuthContext.Provider

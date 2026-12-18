@@ -17,6 +17,7 @@ const DeliveriesPage = lazy(() => import('./pages/DeliveriesPage'));
 const InventoryPage = lazy(() => import('./pages/InventoryPage'));
 const CustomersPage = lazy(() => import('./pages/CustomersPage'));
 const CustomersMapPage = lazy(() => import('./pages/CustomersMapPage'));
+const RestrictedSellerPage = lazy(() => import('./pages/RestrictedSellerPage'));
 const VendedoresPage = lazy(() => import('./pages/VendedoresPage'));
 const RepartidoresPage = lazy(() => import('./pages/RepartidoresPage'));
 const OperariosPage = lazy(() => import('./pages/OperariosPage'));
@@ -144,6 +145,7 @@ const App = () => {
                     <Route path="/maquila-admin" element={<MaquilaAdminPage />} />
                     <Route path="/customers-map" element={<CustomersMapPage />} />
                     <Route path="/vendedores" element={<VendedoresPage />} />
+                    <Route path="/seller-restricted" element={<RestrictedSellerPage />} />
                     <Route path="/repartidores" element={<RepartidoresPage />} />
                     <Route path="/operarios" element={<OperariosPage />} />
                     <Route path="/commissions" element={<CommissionsPage />} />

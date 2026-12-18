@@ -12,7 +12,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { phone, action, quantity, notes, customerId } = await req.json();
+    const { phone, documentId, action, quantity, notes } = await req.json();
 
     // Validate phone number for lookup actions
     if (!phone || typeof phone !== 'string') {
@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
 
     const cleanPhone = phone.trim().replace(/\D/g, '');
     
-    if (cleanPhone.length < 9) {
+    if (!/^9[0-9]{8}$/.test(cleanPhone) || !/^([0-9]{8}|[0-9]{11})$/.test(String(documentId||''))) {
       return new Response(
         JSON.stringify({ error: 'Formato de teléfono inválido' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -36,11 +36,16 @@ Deno.serve(async (req) => {
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Find customer by phone and verify they are a distributor
+    const company = '00000000-0000-0000-0000-000000000001';
+    const ip = (req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown').split(',')[0].trim();
+    const {data: verified,error: verificationError} = await supabase.rpc('public_checkout_verify',{p_company:company,p_document:documentId,p_phone:cleanPhone,p_ip:ip});
+    if(verificationError||!verified?.allowed||!verified?.customer_id) return new Response(JSON.stringify({error:'No fue posible validar tu cuenta. Revisa el documento y celular registrado.'}),{status:400,headers:{...corsHeaders,'Content-Type':'application/json'}});
+    // Only a verified distributor can access their own account.
     const { data: customer, error: customerError } = await supabase
       .from('customers')
       .select('id, name, phone, customer_type, company_id')
-      .eq('phone', cleanPhone)
+      .eq('id', verified.customer_id)
+      .eq('company_id', company)
       .eq('customer_type', 'distribuidor')
       .maybeSingle();
 
@@ -54,7 +59,7 @@ Deno.serve(async (req) => {
 
     if (!customer) {
       return new Response(
-        JSON.stringify({ error: 'No se encontró un distribuidor con este número' }),
+        JSON.stringify({ error: 'No fue posible validar tu cuenta. Revisa el documento y celular registrado.' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -62,7 +67,7 @@ Deno.serve(async (req) => {
     // Handle different actions
     if (action === 'register_empty_containers') {
       // Register empty containers
-      if (!quantity || quantity < 1) {
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) {
         return new Response(
           JSON.stringify({ error: 'Cantidad inválida' }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

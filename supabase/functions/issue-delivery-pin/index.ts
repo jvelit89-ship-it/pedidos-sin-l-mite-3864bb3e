@@ -78,6 +78,11 @@ serve(async (req: Request) => {
     });
   }
 
+  if (role.role === "vendedor") {
+    const {data:seller,error:sellerError}=await service.from("vendedores").select("restricted_access").eq("user_id",authData.user.id).maybeSingle();
+    if(sellerError||!seller||seller.restricted_access) return new Response(JSON.stringify({success:false,error:"FORBIDDEN"}),{status:403,headers:{...corsHeaders,"Content-Type":"application/json"}});
+  }
+
   const { data: order } = await service
     .from("orders")
     .select("id, company_id, customer_id, customer_name, customers(phone)")

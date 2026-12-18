@@ -43,7 +43,6 @@ interface Product {
   id: string;
   name: string;
   price: number;
-  stock: number;
   image_url: string | null;
 }
 
@@ -136,55 +135,10 @@ export default function DirectOrderPage() {
         if(agreementError){toast.error('No se pudo verificar el tipo de cuenta. Intenta nuevamente.');return;}
         if(hasAgreement){navigate('/maquila',{state:{ruc:val}});return;}
       }
-      // 1. Lookup in our database via secure edge function
-      const { data: lookupData } = await supabase.functions.invoke('public-online-order', {
-        body: { action: 'lookup', documentId: val, companyId: currentCompanyId }
-      });
-
-      if (lookupData?.customer) {
-        setCustomer(lookupData.customer);
-        setCustomerPrices(lookupData.prices || []);
-        setLoyalty(lookupData.loyalty || null);
-        setLastOrder(lookupData.lastOrder || null);
-        setRedeemPoints(0);
-        toast.success('Cliente encontrado');
-        setStep(2);
-      } else {
-        // 2. If not found, query external document service
-        toast.info('Buscando datos oficiales...');
-        const { data: docData, error: docError } = await supabase.functions.invoke('query-document', {
-          body: { document_type: documentType, document_number: val }
-        });
-
-        if (!docError && docData?.success) {
-          const result = docData.data;
-          setCustomer({
-            document_id: val,
-            name: result.razon_social || result.nombre || '',
-            phone: '',
-            address: result.direccion || '',
-            company_id: currentCompanyId,
-            customer_type: documentType === 'ruc' ? 'mayorista' : 'minorista'
-          });
-          setLoyalty(null);
-          setLastOrder(null);
-          setRedeemPoints(0);
-          toast.success('Datos recuperados automáticamente');
-        } else {
-          setCustomer({
-            document_id: val,
-            name: '',
-            phone: '',
-            address: '',
-            company_id: currentCompanyId,
-            customer_type: documentType === 'ruc' ? 'mayorista' : 'minorista'
-          });
-          setLoyalty(null);
-          setLastOrder(null);
-          setRedeemPoints(0);
-        }
-        setStep(2);
-      }
+      // Do not populate data from the company's private customer database.
+      setCustomer({document_id:val,name:'',phone:'',address:'',company_id:currentCompanyId,customer_type:documentType==='ruc'?'mayorista':'minorista'});
+      setCustomerPrices([]);setLoyalty(null);setLastOrder(null);setRedeemPoints(0);
+      setStep(2);
     } catch (e) {
       console.error('Error finding customer:', e);
       toast.error('Error al buscar cliente');
@@ -570,7 +524,7 @@ export default function DirectOrderPage() {
                     <div className="relative">
                       <Input 
                         value={customer.phone} 
-                        onChange={(e) => setCustomer({...customer, phone: e.target.value.replace(/\D/g, '')})} 
+                        onChange={(e) => {setCustomer({...customer, phone: e.target.value.replace(/\D/g, '')});setCustomerPrices([]);setLoyalty(null);setRedeemPoints(0);}} 
                         className="h-12 pl-10"
                         placeholder="Ej: 987654321"
                         maxLength={9}
@@ -657,13 +611,22 @@ export default function DirectOrderPage() {
 
                   <div className="flex gap-3 pt-4">
                     <Button variant="outline" className="flex-1 h-12" onClick={() => setStep(1)}><ChevronLeft className="w-4 h-4 mr-1" /> Atrás</Button>
-                    <Button className="flex-[2] h-12" onClick={() => {
-                      if (customer.phone && customer.phone.length !== 9) {
+                    <Button className="flex-[2] h-12" onClick={async () => {
+                      if (!/^9[0-9]{8}$/.test(customer.phone||'')) {
                         toast.error('El teléfono debe tener 9 dígitos');
                         return;
                       }
-                      setStep(3);
-                    }} disabled={!customer.name || !customer.phone || !customer.address}>Siguiente <ChevronRight className="w-4 h-4 ml-1" /></Button>
+                      setLoading(true);
+                      try {
+                        const {data}=await supabase.functions.invoke('public-online-order',{body:{action:'lookup',companyId:resolvedCompanyId,documentId:documentNumber,phone:customer.phone}});
+                        setCustomerPrices(data?.verified ? data.prices || [] : []);
+                        setLoyalty(data?.verified ? data.loyalty || null : null);
+                        setLastOrder(null);setRedeemPoints(0);
+                        if(data?.verified)toast.success('Tarifas y beneficios verificados');
+                        setStep(3);
+                      }catch{toast.info('Continúa con los datos ingresados');setStep(3);}
+                      finally{setLoading(false);}
+                    }} disabled={loading || !customer.name || !customer.phone || !customer.address}>Siguiente <ChevronRight className="w-4 h-4 ml-1" /></Button>
                   </div>
                 </CardContent>
               </Card>

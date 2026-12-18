@@ -53,6 +53,7 @@ interface DistributorData {
 
 export default function DistributorPortalPage() {
   const [phone, setPhone] = useState('');
+  const [documentId,setDocumentId]=useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [data, setData] = useState<DistributorData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,8 +71,8 @@ export default function DistributorPortalPage() {
   };
 
   const handleSearch = async () => {
-    if (!phone.trim()) {
-      toast.error('Ingresa tu número de teléfono');
+    if (!/^9[0-9]{8}$/.test(phone.trim()) || !/^([0-9]{8}|[0-9]{11})$/.test(documentId)) {
+      toast.error('Ingresa tu DNI/RUC y celular registrado');
       return;
     }
 
@@ -80,7 +81,7 @@ export default function DistributorPortalPage() {
 
     try {
       const { data: response, error: fnError } = await supabase.functions.invoke('get-distributor-data', {
-        body: { phone: phone.trim() },
+        body: { phone: phone.trim(),documentId },
       });
 
       if (fnError) throw fnError;
@@ -113,7 +114,7 @@ export default function DistributorPortalPage() {
     try {
       const { data: response, error: fnError } = await supabase.functions.invoke('get-distributor-data', {
         body: {
-          phone: phone.trim(),
+          phone: phone.trim(), documentId,
           action: 'register_empty_containers',
           quantity: qty,
           notes: containerNotes.trim() || null,
@@ -141,7 +142,7 @@ export default function DistributorPortalPage() {
 
   const handleBack = () => {
     setData(null);
-    setPhone('');
+    setPhone('');setDocumentId('');
     setError(null);
   };
 
@@ -174,6 +175,8 @@ export default function DistributorPortalPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
+              <Label htmlFor="documentId">DNI o RUC</Label>
+              <Input id="documentId" inputMode="numeric" maxLength={11} placeholder="Documento registrado" value={documentId} onChange={e=>setDocumentId(e.target.value.replace(/\D/g,''))}/>
               <Label htmlFor="phone">Número de Teléfono</Label>
               <div className="relative">
                 <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />

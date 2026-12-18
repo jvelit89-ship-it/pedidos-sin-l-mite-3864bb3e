@@ -61,7 +61,7 @@ export default function AuthPage() {
 
   useEffect(() => {
     if (isAuthenticated && !authLoading && user) {
-      navigate(getDefaultRoute(user.role));
+      navigate(user.restrictedSeller ? '/seller-restricted' : getDefaultRoute(user.role));
     }
   }, [isAuthenticated, authLoading, user, navigate]);
 
