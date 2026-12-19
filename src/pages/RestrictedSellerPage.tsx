@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ShieldCheck, UserPlus, ShoppingCart, RefreshCw, MapPin, Coins, Users, Search } from 'lucide-react';
 import { toast } from 'sonner';
+import { RestrictedOrderRow, RestrictedOrderDetail, RestrictedCommissions, todayMonth } from './RestrictedSellerReadOnly';
 type Client = {id: string; name: string; address: string|null; customer_type: string};
 type LookupResult = { status: 'matched'|'new'|'blocked'|'limited'|'invalid'; message?: string; phone_verified?: boolean; customer?: Client };
 type Product = {id: string; name: string; price: number};
@@ -16,12 +17,18 @@ type Payment = {period_start: string; period_end: string; total_amount: number; 
 type Home = {customers: Client[]; catalog: Product[]; orders: Order[]; payments: Payment[]; remaining_checks: number; commission_month: number};
 const fmt = (n:number) => Number(n || 0).toLocaleString('es-PE',{style:'currency',currency:'PEN'});
 const today = () => new Date(Date.now()-5*3600000).toISOString().slice(0,10);
-const statuses: Record<string,string>={recibido:'Recibido',preparation:'En preparación',ready:'Listo',delivery:'En reparto',delivered:'Entregado',cancelled:'Cancelado'};
 const empty = {name:'',document:'',phone:'',address:'',type:'minorista',lat:'',lng:''};
 export default function RestrictedSellerPage() {
  const {user}=useAuth();
  const {pathname}=useLocation();
  const navigate=useNavigate();
+ const [selectedOrder,setSelectedOrder]=useState<{id:string;path:string}|null>(null);
+ const [commissionPeriod,setCommissionPeriod]=useState(todayMonth);
+ const [commissionMode,setCommissionMode]=useState<'monthly'|'daily'>('monthly');
+ const [commissionTab,setCommissionTab]=useState<'delivered'|'pending'>('delivered');
+ const [commissionRefresh,setCommissionRefresh]=useState(0);
+ const openOrder=(id:string)=>setSelectedOrder({id,path:pathname});
+ useEffect(()=>setSelectedOrder(null),[pathname,user?.id]);
  const [home,setHome]=useState<Home|null>(null);
  const [loading,setLoading]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -105,6 +112,7 @@ export default function RestrictedSellerPage() {
   finally{setBusy(false);void reload();}
  };
  if(!user?.restrictedSeller)return <div className="p-6 text-center">Acceso no autorizado.</div>;
+ if(selectedOrder?.path===pathname)return <RestrictedOrderDetail key={selectedOrder.id} id={selectedOrder.id} rpc={rpc} onBack={()=>setSelectedOrder(null)}/>;
  const ownClients=home?.customers||[];
  const orderClients=verifiedClient&&!ownClients.some(c=>c.id===verifiedClient.id)?[verifiedClient,...ownClients]:ownClients;
  const lookupCard=<Card><CardContent className="p-4 md:p-6 space-y-4">
@@ -120,7 +128,7 @@ export default function RestrictedSellerPage() {
  </CardContent></Card>;
  const title=tab==='clients'?'Mis clientes':tab==='orders'?'Mis pedidos':tab==='payments'?'Mis comisiones':'Dashboard';
  return <div className="p-4 md:p-6 space-y-5">
-   <header className="flex items-center justify-between gap-3"><h1 className="text-2xl font-bold">{title}</h1><Button variant="outline" disabled={loading} onClick={()=>void reload()}><RefreshCw className={loading?'w-4 h-4 animate-spin mr-2':'w-4 h-4 mr-2'}/>Actualizar</Button></header>
+   <header className="flex items-center justify-between gap-3"><h1 className="text-2xl font-bold">{title}</h1><Button variant="outline" disabled={loading} onClick={()=>{void reload();setCommissionRefresh(v=>v+1);}}><RefreshCw className={loading?'w-4 h-4 animate-spin mr-2':'w-4 h-4 mr-2'}/>Actualizar</Button></header>
    {home&&tab==='dashboard'&&<>
      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
        {[
@@ -133,7 +141,7 @@ export default function RestrictedSellerPage() {
        </button>)}
      </div>
      <Card><CardContent className="p-4 md:p-6 flex flex-wrap gap-3 items-center"><h2 className="font-semibold mr-auto">Acciones rápidas</h2><Button onClick={()=>setTab('clients')}><UserPlus className="w-4 h-4 mr-2"/>Nuevo cliente</Button><Button variant="outline" onClick={()=>setTab('orders')}><ShoppingCart className="w-4 h-4 mr-2"/>Nuevo pedido</Button></CardContent></Card>
-     <Card><CardContent className="p-4 md:p-6 space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Mis últimos pedidos</h2><Button variant="ghost" size="sm" onClick={()=>setTab('orders')}>Ver mis pedidos</Button></div>{home.orders.length?home.orders.slice(0,5).map(o=><div key={o.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center border-b py-2 gap-3 text-sm"><div className="min-w-0"><p className="font-medium break-all">{o.tracking_code||o.id.slice(0,8)}</p><p className="text-muted-foreground">{o.delivery_date||'Fecha por coordinar'}</p></div><span>{statuses[o.status]||o.status}</span><span className="font-medium">{fmt(o.total)}</span></div>):<p className="text-sm text-muted-foreground">Aún no tienes pedidos.</p>}</CardContent></Card>
+     <Card><CardContent className="p-4 md:p-6 space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Mis últimos pedidos</h2><Button variant="ghost" size="sm" onClick={()=>setTab('orders')}>Ver mis pedidos</Button></div>{home.orders.length?home.orders.slice(0,5).map(o=><RestrictedOrderRow key={o.id} order={o} onOpen={openOrder}/>):<p className="text-sm text-muted-foreground">Aún no tienes pedidos.</p>}</CardContent></Card>
    </>}
    {error&&<p role="alert" className="text-destructive">{error}</p>}
    {loading&&!home&&<p className="text-muted-foreground">Cargando...</p>}
@@ -165,7 +173,7 @@ export default function RestrictedSellerPage() {
       <div className="space-y-1"><Label>Observaciones</Label><Input maxLength={500} value={notes} onChange={e=>setNotes(e.target.value)}/></div>
       <Button type="submit" disabled={busy||looking||!client} className="w-full">Registrar pedido</Button>
      </form>
-    </CardContent></Card><Card><CardContent className="p-4 md:p-6 space-y-2"><h2 className="font-semibold">Mis pedidos recientes</h2>{home.orders.length?home.orders.map(o=><div key={o.id} className="flex justify-between items-center border-b py-2 gap-2 text-sm"><div><p className="font-medium">{o.tracking_code||o.id.slice(0,8)}</p><p className="text-muted-foreground">{o.delivery_date||'Fecha por coordinar'}</p></div><span>{statuses[o.status]||o.status}</span><span>{fmt(o.total)}</span></div>):<p className="text-sm text-muted-foreground">Aún no tienes pedidos.</p>}</CardContent></Card></>}
-   {home&&tab==='payments'&&<Card><CardContent className="p-4 md:p-6 space-y-3"><h2 className="font-semibold">Comisiones del mes</h2><p className="text-3xl font-bold">{fmt(home.commission_month)}</p><p className="text-xs text-muted-foreground">Comisiones generadas por ventas entregadas y prepagos; sujetas a liquidación por administración.</p><h3 className="font-medium">Mis liquidaciones registradas</h3>{home.payments.length?home.payments.map((p,i)=><div key={i} className="flex justify-between border-b py-2 gap-2 text-sm"><span>{p.period_start} — {p.period_end}</span><span>{fmt(p.total_amount)}</span><span>{p.status==='paid'?'Pagado':p.status==='pending'?'Pendiente':p.status}</span></div>):<p className="text-sm text-muted-foreground">Sin pagos registrados.</p>}</CardContent></Card>}
+    </CardContent></Card><Card><CardContent className="p-4 md:p-6 space-y-2"><h2 className="font-semibold">Mis pedidos recientes</h2>{home.orders.length?home.orders.map(o=><RestrictedOrderRow key={o.id} order={o} onOpen={openOrder}/>):<p className="text-sm text-muted-foreground">Aún no tienes pedidos.</p>}</CardContent></Card></>}
+   {home&&tab==='payments'&&<RestrictedCommissions rpc={rpc} onOpen={openOrder} payments={home.payments} refreshKey={commissionRefresh} period={commissionPeriod} onPeriodChange={setCommissionPeriod} mode={commissionMode} onModeChange={setCommissionMode} detailTab={commissionTab} onDetailTabChange={setCommissionTab}/>}
  </div>;
 }
