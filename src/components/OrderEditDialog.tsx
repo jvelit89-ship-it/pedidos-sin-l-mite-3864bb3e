@@ -1,3 +1,4 @@
+import { dispatchName } from '@/lib/insanmaDispatch';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -185,13 +186,6 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
     if (loadingVolumePrices || loadingCustomerPrices || volumePriceError || customerPriceError) { toast.error('No se pudieron confirmar los precios. Actualiza e inténtalo nuevamente.'); return; }
     if (order.items.some(i => i.prepaid_package_id)) { toast.error('Los retiros prepagados no se editan. Anula el pedido y registra uno nuevo.'); return; }
     
-    if (!selectedRepartidorId) {
-      toast.error('Repartidor requerido', {
-        description: 'Debes asignar un repartidor para la entrega',
-      });
-      return;
-    }
-
     if (orderItems.length === 0) {
       toast.error('Productos requeridos', {
         description: 'El pedido debe tener al menos un producto',
@@ -209,8 +203,7 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
         delivery_address: deliveryAddress,
         delivery_date: deliveryDate || null,
         notes: notes || null,
-        repartidor_id: selectedRepartidorId,
-        repartidor_name: repartidor?.name || null,
+        ...(isAdmin && selectedRepartidorId !== (order.repartidor_id || '') ? {repartidor_id: selectedRepartidorId || null, repartidor_name: repartidor?.name || null,dispatch_assignment_mode:'manual'} : {}),
         vendedor_id: selectedVendedorId || order.vendedor_id,
         vendedor_name: vendedor?.name || order.vendedor_name,
         total: calculateTotal,
@@ -529,15 +522,15 @@ export function OrderEditDialog({ open, onOpenChange, order, onSuccess }: OrderE
             )}
 
             <div className="space-y-2">
-              <Label>Repartidor *</Label>
-              <Select value={selectedRepartidorId} onValueChange={setSelectedRepartidorId}>
+              <Label>Repartidor / vehículo</Label>
+              <Select value={selectedRepartidorId} onValueChange={setSelectedRepartidorId} disabled={!isAdmin}>
                 <SelectTrigger>
                   <SelectValue placeholder="Asignar repartidor" />
                 </SelectTrigger>
                 <SelectContent>
                   {activeRepartidores.map(repartidor => (
                     <SelectItem key={repartidor.id} value={repartidor.id}>
-                      {repartidor.name}
+                      {dispatchName(repartidor)}
                     </SelectItem>
                   ))}
                 </SelectContent>

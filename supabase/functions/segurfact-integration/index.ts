@@ -150,11 +150,25 @@ Deno.serve(async req=>{
     if(authError||!authData.user)return response({error:"No autorizado"},401);
     const uid=authData.user.id;
     const {data:roles,error:roleError}=await db.from("user_roles").select("role").eq("user_id",uid);
-    if(roleError||!roles?.some(r=>["admin","superadmin"].includes(r.role)))return response({error:"Sin permisos"},403);
+    if(roleError||!roles?.length)return response({error:"Sin permisos"},403);
+    const isAdmin=roles.some(r=>["admin","superadmin"].includes(r.role));
+    const seller=!isAdmin&&roles.some(r=>r.role==="vendedor");
+    if(!isAdmin&&!seller)return response({error:"Sin permisos"},403);
     const superadmin=roles.some(r=>r.role==="superadmin");
     // Existing owner account has the admin role; authenticate its verified identity without elevating its tenant role.
     const canConfigure=superadmin||(roles.some(r=>r.role==="admin")&&authData.user.email_confirmed_at&&authData.user.email?.toLowerCase()==="jvelit89@gmail.com");
     const input=JSON.parse(raw), config=await getConfig(db);
+    if(seller&&!["order_status","lookup_document","request_order","reconcile"].includes(input.action))return response({error:"Sin permisos"},403);
+    const ownSellerOrder=async(orderId)=>{
+      if(!seller)return true;
+      const {data,error}=await db.rpc("segurfact_seller_order_allowed",{p_user:uid,p_order:orderId});
+      return !error&&data===true;
+    };
+    const fiscalLookupAllowance=async(orderId)=>{
+      if(!seller)return true;
+      const {data,error}=await db.rpc("segurfact_seller_lookup_allowed",{p_user:uid,p_order:orderId});
+      return !error&&data===true;
+    };
     if(input.action==="connection") {
       const flags={configured:!!config.api_token,webhook_configured:!!config.webhook_secret,emission_enabled:config.emission_enabled,automatic_enabled:config.automatic_enabled};
       if(!config.api_token)return response({connected:false,...flags});
@@ -188,6 +202,8 @@ Deno.serve(async req=>{
     if(input.action==="lookup_document") {
       if(!uuid(input.order_id))return response({error:"Pedido inválido"},400);
       const kind=input.document_type, number=String(input.document_number||"").trim();
+      if(seller&&kind!=="ruc")return response({error:"Los vendedores solo pueden consultar RUC para facturas."},403);
+      if(!await ownSellerOrder(input.order_id))return response({error:"Pedido no disponible"},403);
       if(!((kind==="dni"&&/^\d{8}$/.test(number))||(kind==="ruc"&&validRuc(number))))return response({error:"Ingrese un DNI o RUC válido."},422);
       const {data:o,error:oe}=await db.from("orders").select("id,company_id").eq("id",input.order_id).single();
       if(oe||!o)return response({error:"Pedido inexistente"},404);
@@ -196,6 +212,7 @@ Deno.serve(async req=>{
         if(!p||p.company_id!==o.company_id)return response({error:"Sin permisos"},403);
       }
       if(!config.api_token)return response({error:"Configure la conexión con Segurfact antes de buscar documentos."},409);
+      if(!await fiscalLookupAllowance(input.order_id))return response({error:"Consulta fiscal no disponible. Verifica que el pedido esté entregado y no hayas excedido el límite."},429);
       try {
         const result=await api(config,"/api/service/"+kind+"/"+number);
         const d=result?.data;
@@ -253,6 +270,7 @@ Deno.serve(async req=>{
     }
     if(["order_status","request_order"].includes(input.action)) {
       if(!uuid(input.order_id))return response({error:"Pedido inválido"},400);
+      if(!await ownSellerOrder(input.order_id))return response({error:"Pedido no disponible"},403);
       const {data:o,error:oe}=await db.from("orders").select("*").eq("id",input.order_id).single();
       if(oe||!o)return response({error:"Pedido inexistente"},404);
       if(!superadmin) {
@@ -268,6 +286,17 @@ Deno.serve(async req=>{
       if(input.confirmed_paid!==true||input.confirmed_no_previous_receipt!==true)return response({error:"Confirme el pago al contado y que no exista otro comprobante."},422);
       const candidate={order_id:o.id,company_id:o.company_id,receipt_type:input.receipt_type,document_type:input.receipt_type==="factura"?"ruc":"dni",document_number:String(input.document_number||"").trim(),customer_name:String(input.customer_name||"").trim(),customer_address:String(input.customer_address||"").trim(),status:"pending",invoice_file_url:null};
       if(candidate.customer_address.length>500)return response({error:"Dirección demasiado larga"},422);
+      if(seller){
+        if(candidate.receipt_type!=="factura"||!validRuc(candidate.document_number)||o.status!=="delivered")return response({error:"Solo puedes facturar pedidos entregados con un RUC válido."},422);
+        if(!config.api_token||!await fiscalLookupAllowance(o.id))return response({error:"No se puede verificar el RUC en este momento. Consulta con administración."},409);
+        try{
+          const result=await api(config,"/api/service/ruc/"+candidate.document_number);
+          const d=result?.data;
+          if(result?.success!==true||typeof d?.name!=="string"||typeof d?.address!=="string"||!d.name.trim()||!d.address.trim())return response({error:"No se pudo confirmar razón social y domicilio fiscal. Consulta con administración."},422);
+          const normal=(v)=>String(v||"").trim().replace(/\s+/g," ").toUpperCase();
+          if(normal(candidate.customer_name)!==normal(d.name)||normal(candidate.customer_address)!==normal(d.address))return response({error:"Los datos fiscales cambiaron. Busca el RUC nuevamente o solicita la revisión de administración."},422);
+        }catch{return response({error:"No se pudo verificar el RUC. No se emitió factura."},503);}
+      }
       const {data:items,error:ie}=await db.from("order_items").select("*").eq("order_id",o.id);
       if(ie||!items)return response({error:"No se pudo consultar los productos"},503);
       try{buildPayload(candidate,o,items)}catch(e){return response({error:e.message},422)}
@@ -280,6 +309,8 @@ Deno.serve(async req=>{
     if(!uuid(input.request_id))return response({error:"Solicitud inválida"},400);
     const {data:r,error:re}=await db.from("invoice_requests").select("*").eq("id",input.request_id).single();
     if(re||!r)return response({error:"Solicitud inexistente"},404);
+    if(!await ownSellerOrder(r.order_id))return response({error:"Pedido no disponible"},403);
+    if(seller&&input.action==="emit"&&r.receipt_type!=="factura")return response({error:"Solo facturas para vendedores"},403);
     if(!superadmin) {
       const {data:p}=await db.from("profiles").select("company_id").eq("user_id",uid).maybeSingle();
       if(!p||p.company_id!==r.company_id)return response({error:"Sin permisos"},403);

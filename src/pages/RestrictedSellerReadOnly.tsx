@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { OrderReceiptButton } from '@/components/OrderReceiptButton';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ArrowLeft, Calendar, ChevronLeft, ChevronRight, Clock, Package, RefreshCw, TrendingUp, Truck, User, MapPin } from 'lucide-react';
@@ -60,6 +61,7 @@ export function RestrictedOrderDetail({id,rpc,onBack}:{id:string;rpc:Rpc;onBack:
       <Card><CardContent className="p-5 space-y-3"><h2 className="font-semibold flex items-center gap-2"><Package className="h-4 w-4"/>Productos ({detail.items.length})</h2>{detail.items.map((item,i)=><div key={i} className="flex justify-between gap-3 border-b py-3"><div><p className="font-medium">{item.product_name}</p><p className="text-sm text-muted-foreground">{number(item.quantity)} × {fmt(item.unit_price)}</p></div><span className="font-medium whitespace-nowrap">{fmt(item.total)}</span></div>)}<div className="flex items-center justify-between pt-2"><span className="font-semibold">Total</span><span className="text-2xl font-bold text-primary">{fmt(detail.total)}</span></div></CardContent></Card>
       <Card><CardContent className="p-5 space-y-3"><h2 className="font-semibold flex items-center gap-2"><Truck className="h-4 w-4"/>Asignación</h2><div className="flex justify-between gap-3"><span className="text-sm text-muted-foreground">Vendedor</span><span className="font-medium text-right">{detail.vendedor_name||'No asignado'}</span></div><div className="flex justify-between gap-3"><span className="text-sm text-muted-foreground">Repartidor</span><span className="font-medium text-right">{detail.repartidor_name||'No asignado'}</span></div>{detail.delivered_at&&<div className="flex justify-between gap-3"><span className="text-sm text-muted-foreground">Entregado</span><span className="text-right">{dateTime(detail.delivered_at)}</span></div>}</CardContent></Card>
       {detail.notes&&<Card><CardContent className="p-5 space-y-2"><h2 className="font-semibold">Notas</h2><p className="whitespace-pre-wrap break-words text-muted-foreground">{detail.notes}</p></CardContent></Card>}
+      <OrderReceiptButton key={detail.id} order={detail}/>
     </>}
   </div>;
 }

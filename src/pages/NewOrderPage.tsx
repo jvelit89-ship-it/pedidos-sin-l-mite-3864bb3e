@@ -41,6 +41,7 @@ import {
   AlertTriangle,
   CreditCard
 } from 'lucide-react';
+import { getInsanmaDispatch, dispatchName } from '@/lib/insanmaDispatch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 
@@ -78,7 +79,7 @@ export default function NewOrderPage() {
       setSelectedVendedorId(autoVendedorId);
     }
   }, [autoVendedorId]);
-  const [selectedRepartidorId, setSelectedRepartidorId] = useState('');
+  const [selectedRepartidorId, setSelectedRepartidorId] = useState('auto');
   const [deliveryDate, setDeliveryDate] = useState(new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
   const [orderItems, setOrderItems] = useState<{ productId: string; quantity: number }[]>([]);
@@ -109,6 +110,10 @@ export default function NewOrderPage() {
   const availableProducts = products.filter((p: any) => !p.product_type || p.product_type === 'final');
   const activeVendedores = vendedores.filter(v => v.active);
   const activeRepartidores = repartidores.filter(r => r.active);
+  const autoDispatch = getInsanmaDispatch(orderItems.flatMap(item=>{const p=products.find(p=>p.id===item.productId);return p?[p]:[];}));
+  const availableAutoDriver=autoDispatch&&activeRepartidores.some(r=>r.id===autoDispatch.id)?autoDispatch:null;
+  const manualDispatch=isAdmin&&selectedRepartidorId!=='auto';
+  const effectiveRepartidorId=manualDispatch?selectedRepartidorId:availableAutoDriver?.id||'';
 
   const queryDocument = useCallback(async () => {
     const expectedLength = documentType === 'dni' ? 8 : 11;
@@ -399,13 +404,6 @@ export default function NewOrderPage() {
       return;
     }
 
-    if (!selectedRepartidorId) {
-      toast.error('Repartidor requerido', {
-        description: 'Debes asignar un repartidor para la entrega',
-      });
-      return;
-    }
-
     // Validate document only if required (boleta/factura)
     if (requiresDocument) {
       if (!documentNumber) {
@@ -450,10 +448,10 @@ export default function NewOrderPage() {
       
       // Handle special "Venta de Planta" and "Recojo en Planta" options
       const isVentaPlanta = selectedVendedorId === 'venta-planta';
-      const isRecojoPlanta = selectedRepartidorId === 'recojo-planta';
+      const isRecojoPlanta = effectiveRepartidorId === 'recojo-planta';
       
       const vendedor = isVentaPlanta ? null : (vendedores.find(v => v.id === selectedVendedorId) || (isVendedorUser ? vendedores.find(v => v.id === user.vendedorId) : null));
-      const repartidor = isRecojoPlanta ? null : repartidores.find(r => r.id === selectedRepartidorId);
+      const repartidor = isRecojoPlanta ? null : repartidores.find(r => r.id === effectiveRepartidorId);
 
       // Build order items with product details and volume pricing
       const items = orderItems.map(item => {
@@ -499,8 +497,9 @@ export default function NewOrderPage() {
         status: orderStatus as 'pending' | 'backorder',
         vendedor_id: vendedor?.id || null,
         vendedor_name: isVentaPlanta ? 'Venta de Planta' : (vendedor?.name || null),
-        repartidor_id: repartidor?.id || null,
-        repartidor_name: isRecojoPlanta ? 'Recojo en Planta' : (repartidor?.name || null),
+        repartidor_id: manualDispatch ? (repartidor?.id || null) : null,
+        repartidor_name: isRecojoPlanta ? 'Recojo en Planta' : (manualDispatch ? repartidor?.name || null : null),
+        dispatch_assignment_mode: manualDispatch ? 'manual' : 'auto',
         delivery_date: deliveryDate,
         notes: requiresDocument && documentNumber 
           ? `${receiptType.toUpperCase()} - ${documentType.toUpperCase()}: ${documentNumber}${notes ? ` | ${notes}` : ''}`
@@ -519,7 +518,7 @@ export default function NewOrderPage() {
         }
 
         // Create invoice request if boleta/factura was selected
-        if (requiresDocument && documentNumber && calculateTotal() > 0) {
+        if (receiptType !== 'ticket' && documentNumber && calculateTotal() > 0) {
           await supabase.from('invoice_requests').insert({
             order_id: orderData.id,
             company_id: customer.company_id,
@@ -1022,16 +1021,17 @@ export default function NewOrderPage() {
                 )}
 
                 <div className="space-y-2">
-                  <Label>Repartidor *</Label>
-                  <Select value={selectedRepartidorId} onValueChange={setSelectedRepartidorId}>
+                  <Label>Repartidor / vehículo</Label>
+                  <Select value={selectedRepartidorId} onValueChange={setSelectedRepartidorId} disabled={!isAdmin}>
                     <SelectTrigger>
                       <SelectValue placeholder="Asignar repartidor" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="auto">Automático · {availableAutoDriver?dispatchName(availableAutoDriver):'Por asignar'}</SelectItem>
                       <SelectItem value="recojo-planta">🏭 Recojo en Planta</SelectItem>
                       {activeRepartidores.map(repartidor => (
                         <SelectItem key={repartidor.id} value={repartidor.id}>
-                          {repartidor.name}
+                          {dispatchName(repartidor)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -1106,7 +1106,7 @@ export default function NewOrderPage() {
         <Button
           type="submit"
           className="w-full h-12 gap-2"
-          disabled={isSubmitting || !selectedCustomerId || orderItems.length === 0 || !selectedVendedorId || !selectedRepartidorId || (requiresDocument && !documentNumber) || (useBackdatedOrder && !backdatedDate)}
+          disabled={isSubmitting || !selectedCustomerId || orderItems.length === 0 || !selectedVendedorId || (requiresDocument && !documentNumber) || (useBackdatedOrder && !backdatedDate)}
         >
           {isSubmitting ? (
             <Loader2 className="w-5 h-5 animate-spin" />
