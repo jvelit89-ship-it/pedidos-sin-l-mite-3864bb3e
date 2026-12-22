@@ -71,6 +71,7 @@ export default function DirectOrderPage() {
   
   const [company, setCompany] = useState<Company | null>(null);
   const [customer, setCustomer] = useState<any>(null);
+  const [lookupStatus, setLookupStatus] = useState<'idle' | 'verified' | 'manual'>('idle');
   const [products, setProducts] = useState<Product[]>([]);
   const [vendedores, setVendedores] = useState<Vendedor[]>([]);
   const [pricingRules, setPricingRules] = useState<any[]>([]);
@@ -117,7 +118,7 @@ export default function DirectOrderPage() {
   }, [resolvedCompanyId]);
 
   const findCustomerByValue = async (val: string) => {
-    if (!val) return;
+    if (!val || loading) return;
     if (documentType === 'dni' && val.length !== 8) return;
     if (documentType === 'ruc' && val.length !== 11) return;
 
@@ -137,6 +138,7 @@ export default function DirectOrderPage() {
       }
       // Do not populate data from the company's private customer database.
       setCustomer({document_id:val,name:'',phone:'',address:'',company_id:currentCompanyId,customer_type:documentType==='ruc'?'mayorista':'minorista'});
+      setLookupStatus('idle');
       setCustomerPrices([]);setLoyalty(null);setLastOrder(null);setRedeemPoints(0);
       setStep(2);
     } catch (e) {
@@ -159,6 +161,48 @@ export default function DirectOrderPage() {
       return;
     }
     await findCustomerByValue(documentNumber);
+  };
+
+  const changeContactPhone = (value: string) => {
+    // Discard all account-specific data whenever the verification input changes.
+    setCustomer((current: any) => ({ ...current, phone: value.replace(/\D/g, '').slice(0, 9), name: '', address: '' }));
+    setLookupStatus('idle');
+    setCustomerPrices([]); setLoyalty(null); setLastOrder(null); setRedeemPoints(0);
+    if (lookupStatus === 'verified') setSelectedProducts({});
+  };
+
+  const lookupCustomer = async () => {
+    if (loading || !/^9[0-9]{8}$/.test(customer?.phone || '')) {
+      toast.error('Ingresa los 9 dígitos de tu celular registrado');
+      return;
+    }
+    setLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('public-online-order', {
+        body: { action: 'lookup', companyId: resolvedCompanyId, documentId: documentNumber, phone: customer.phone }
+      });
+      if (error || !data || data.error) throw new Error('No se pudo validar tu cuenta');
+      if (data.verified && data.customer) {
+        setCustomer((current: any) => ({
+          ...current,
+          name: data.customer.name || '',
+          address: data.customer.address || '',
+        }));
+        setCustomerPrices(data.prices || []);
+        setLoyalty(data.loyalty || null);
+        setLastOrder(data.lastOrder || null);
+        setLookupStatus('verified');
+        toast.success('Datos, tarifas y beneficios cargados');
+      } else {
+        // Do not disclose whether a document exists when the phone does not match.
+        setCustomerPrices([]); setLoyalty(null); setLastOrder(null);
+        setLookupStatus('manual');
+      }
+    } catch {
+      toast.error('No se pudo validar tu cuenta. Intenta nuevamente en unos momentos.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleProductQty = (id: string, delta: number) => {
@@ -232,6 +276,10 @@ export default function DirectOrderPage() {
   };
 
   const repeatLastOrder = () => {
+    if (lookupStatus !== 'verified' || !customer?.name?.trim() || !customer?.address?.trim()) {
+      toast.info('Completa tus datos de entrega antes de repetir el pedido');
+      return;
+    }
     const items = lastOrder?.order_items || [];
     if (!items.length) {
       toast.info('No hay un pedido anterior disponible para repetir');
@@ -310,7 +358,11 @@ export default function DirectOrderPage() {
       });
 
       if (error || data?.error) {
-        throw new Error(data?.error || error?.message || 'Error registrando pedido');
+        let serverMessage = data?.error;
+        if (!serverMessage && error?.context instanceof Response) {
+          try { serverMessage = (await error.context.json())?.error; } catch { /* Use fallback below. */ }
+        }
+        throw new Error(serverMessage || error?.message || 'Error registrando pedido');
       }
 
       setOrderResult(data);
@@ -365,7 +417,9 @@ export default function DirectOrderPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between">
           <button
             type="button"
+            disabled={loading}
             onClick={() => {
+              if (customer) changeContactPhone('');
               setStep(1);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
@@ -453,12 +507,14 @@ export default function DirectOrderPage() {
                   <div className="grid grid-cols-2 gap-2">
                     <Button 
                       variant={documentType === 'dni' ? 'default' : 'outline'} 
-                      onClick={() => setDocumentType('dni')}
+                      disabled={loading}
+                      onClick={() => { if (documentType !== 'dni') { setDocumentType('dni'); setDocumentNumber(''); } }}
                       className="h-12"
                     >DNI</Button>
                     <Button 
                       variant={documentType === 'ruc' ? 'default' : 'outline'} 
-                      onClick={() => setDocumentType('ruc')}
+                      disabled={loading}
+                      onClick={() => { if (documentType !== 'ruc') { setDocumentType('ruc'); setDocumentNumber(''); } }}
                       className="h-12"
                     >RUC</Button>
                   </div>
@@ -474,11 +530,12 @@ export default function DirectOrderPage() {
                           const expectedLen = documentType === 'dni' ? 8 : 11;
                           if (val.length === expectedLen) {
                             // Automatically trigger search when correct length is reached
-                            setTimeout(() => findCustomerByValue(val), 100);
+                            void findCustomerByValue(val);
                           }
                         }}
                         className="h-14 text-xl font-mono pl-12 border-slate-200 focus:border-primary focus:ring-4 focus:ring-primary/10 transition-all rounded-2xl shadow-sm"
                         maxLength={documentType === 'dni' ? 8 : 11}
+                        disabled={loading}
                         required
                       />
                       <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-primary transition-colors" />
@@ -503,49 +560,69 @@ export default function DirectOrderPage() {
               <Card className="border-none shadow-lg">
                 <CardHeader>
                   <CardTitle>Verifica tus Datos</CardTitle>
-                  <CardDescription>Asegúrate de que la información de entrega sea correcta</CardDescription>
+                  <CardDescription>Recupera tus datos con tu celular y confirma la información de entrega.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="space-y-2">
-                    <Label>Nombre / Razón Social</Label>
-                    <div className="relative">
-                      <Input 
-                        value={customer.name} 
-                        onChange={(e) => setCustomer({...customer, name: e.target.value})} 
-                        className="h-12 pl-10"
-                        placeholder="Ingresa tu nombre"
-                        required
-                      />
-                      <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <Label htmlFor="checkout-phone">Celular de contacto</Label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <Input
+                          id="checkout-phone"
+                          type="tel"
+                          inputMode="numeric"
+                          autoComplete="tel-national"
+                          value={customer.phone}
+                          onChange={(e) => changeContactPhone(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter' && lookupStatus === 'idle' && !loading && /^9[0-9]{8}$/.test(customer.phone)) { e.preventDefault(); void lookupCustomer(); } }}
+                          className="h-12 pl-10"
+                          placeholder="Celular registrado (9 dígitos)"
+                          maxLength={9}
+                          disabled={loading}
+                          required
+                        />
+                        <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      </div>
+                      {lookupStatus === 'idle' && (
+                        <Button type="button" className="h-12" onClick={lookupCustomer} disabled={loading || !/^9[0-9]{8}$/.test(customer.phone)}>
+                          {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Search className="w-4 h-4 mr-2" />}
+                          Buscar mis datos
+                        </Button>
+                      )}
                     </div>
+                    {lookupStatus === 'idle' && <p className="text-xs text-muted-foreground">Ingresa tu celular registrado para cargar automáticamente tus datos y beneficios. Si eres nuevo, ingresa tu número de contacto.</p>}
+                    {lookupStatus === 'verified' && <p className="text-sm text-green-700 flex items-center gap-1"><CheckCircle2 className="w-4 h-4" /> Datos recuperados de tu cuenta</p>}
+                    {lookupStatus === 'manual' && <p className="text-sm text-muted-foreground">Si eres nuevo, completa tu nombre y dirección. Si ya eres cliente y no se cargaron tus datos, revisa tu celular registrado.</p>}
                   </div>
-                  <div className="space-y-2">
-                    <Label>Teléfono de Contacto</Label>
-                    <div className="relative">
-                      <Input 
-                        value={customer.phone} 
-                        onChange={(e) => {setCustomer({...customer, phone: e.target.value.replace(/\D/g, '')});setCustomerPrices([]);setLoyalty(null);setRedeemPoints(0);}} 
-                        className="h-12 pl-10"
-                        placeholder="Ej: 987654321"
-                        maxLength={9}
-                        required
-                      />
-                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  {lookupStatus !== 'idle' && <>
+                    <div className="space-y-2">
+                      <Label>Nombre / Razón Social</Label>
+                      <div className="relative">
+                        <Input
+                          value={customer.name}
+                          onChange={(e) => setCustomer({...customer, name: e.target.value})}
+                          className="h-12 pl-10"
+                          placeholder="Ingresa tu nombre"
+                          required
+                        />
+                        <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      </div>
                     </div>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Dirección de Entrega</Label>
-                    <div className="relative">
-                      <Input 
-                        value={customer.address} 
-                        onChange={(e) => setCustomer({...customer, address: e.target.value})} 
-                        className="h-12 pl-10"
-                        placeholder="Av. Las Magnolias 123..."
-                        required
-                      />
-                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <div className="space-y-2">
+                      <Label>Dirección de Entrega</Label>
+                      <div className="relative">
+                        <Input
+                          value={customer.address}
+                          onChange={(e) => setCustomer({...customer, address: e.target.value})}
+                          className="h-12 pl-10"
+                          placeholder="Av. Las Magnolias 123..."
+                          required
+                        />
+                        <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      </div>
                     </div>
-                  </div>
+                  </>}
+                  {lookupStatus === 'verified' && (
                   <div className="grid gap-3 pt-2">
                     <div className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-4">
                       <div className="flex items-start justify-between gap-3">
@@ -609,24 +686,10 @@ export default function DirectOrderPage() {
                     )}
                   </div>
 
+                  )}
                   <div className="flex gap-3 pt-4">
-                    <Button variant="outline" className="flex-1 h-12" onClick={() => setStep(1)}><ChevronLeft className="w-4 h-4 mr-1" /> Atrás</Button>
-                    <Button className="flex-[2] h-12" onClick={async () => {
-                      if (!/^9[0-9]{8}$/.test(customer.phone||'')) {
-                        toast.error('El teléfono debe tener 9 dígitos');
-                        return;
-                      }
-                      setLoading(true);
-                      try {
-                        const {data}=await supabase.functions.invoke('public-online-order',{body:{action:'lookup',companyId:resolvedCompanyId,documentId:documentNumber,phone:customer.phone}});
-                        setCustomerPrices(data?.verified ? data.prices || [] : []);
-                        setLoyalty(data?.verified ? data.loyalty || null : null);
-                        setLastOrder(null);setRedeemPoints(0);
-                        if(data?.verified)toast.success('Tarifas y beneficios verificados');
-                        setStep(3);
-                      }catch{toast.info('Continúa con los datos ingresados');setStep(3);}
-                      finally{setLoading(false);}
-                    }} disabled={loading || !customer.name || !customer.phone || !customer.address}>Siguiente <ChevronRight className="w-4 h-4 ml-1" /></Button>
+                    <Button variant="outline" className="flex-1 h-12" disabled={loading} onClick={() => { changeContactPhone(''); setStep(1); }}><ChevronLeft className="w-4 h-4 mr-1" /> Atrás</Button>
+                    <Button className="flex-[2] h-12" onClick={() => setStep(3)} disabled={loading || lookupStatus === 'idle' || !customer.name?.trim() || !/^9[0-9]{8}$/.test(customer.phone) || !customer.address?.trim()}>Siguiente <ChevronRight className="w-4 h-4 ml-1" /></Button>
                   </div>
                 </CardContent>
               </Card>

@@ -83,19 +83,41 @@ serve(async (req) => {
       const empty = { verified: false, customer: null, prices: [], loyalty: null, lastOrder: null };
       if (!companyId || !/^([0-9]{8}|[0-9]{11})$/.test(documentId) || !/^9[0-9]{8}$/.test(phone)) return json(empty);
       const checked = await verify(companyId, documentId, phone);
-      if (!checked.allowed || !checked.customer_id) return json(empty);
-      const [{ data: prices }, { data: loyalty }] = await Promise.all([
+      if (!checked.allowed) return json({ error: "No fue posible validar. Intenta nuevamente más tarde." }, 429);
+      if (!checked.customer_id) return json(empty);
+
+      // Only after the registered phone matches may the checkout hydrate delivery details.
+      const [profile, pricesResult, loyaltyResult, lastOrderResult] = await Promise.all([
+        supabase.from("customers").select("name,business_name,address")
+          .eq("id", checked.customer_id).eq("company_id", companyId).maybeSingle(),
         supabase.from("customer_product_prices").select("product_id,unit_price")
           .eq("customer_id", checked.customer_id).eq("company_id", companyId).eq("is_active", true),
-        supabase.from("customer_loyalty_accounts").select("points_balance,lifetime_spend")
-          .eq("customer_id", checked.customer_id).maybeSingle(),
+        supabase.from("customer_loyalty_accounts")
+          .select("points_balance,lifetime_points_earned,lifetime_spend,delivered_online_orders")
+          .eq("customer_id", checked.customer_id).eq("company_id", companyId).maybeSingle(),
+        supabase.from("orders")
+          .select("total,order_items(product_id,quantity)")
+          .eq("customer_id", checked.customer_id).eq("company_id", companyId)
+          .neq("status", "cancelled").order("created_at", { ascending: false }).limit(1).maybeSingle(),
       ]);
+      if (profile.error || pricesResult.error || loyaltyResult.error || !profile.data) {
+        return json({ error: "No fue posible cargar los datos. Intenta nuevamente." }, 503);
+      }
+      const loyalty = loyaltyResult.data;
       const points = Number(loyalty?.points_balance || 0);
       const spend = Number(loyalty?.lifetime_spend || 0);
       return json({
-        verified: true, customer: null, prices: prices || [],
-        loyalty: { points, level: spend >= 5000 ? "Oro" : spend >= 2000 ? "Plata" : "Bronce" },
-        lastOrder: null,
+        verified: true,
+        customer: { name: profile.data.name || profile.data.business_name || "", address: profile.data.address || "" },
+        prices: pricesResult.data || [],
+        loyalty: {
+          points,
+          lifetimePoints: Number(loyalty?.lifetime_points_earned || 0),
+          lifetimeSpend: spend,
+          deliveredOnlineOrders: Number(loyalty?.delivered_online_orders || 0),
+          level: spend >= 5000 ? "Oro" : spend >= 2000 ? "Plata" : "Bronce",
+        },
+        lastOrder: lastOrderResult.error ? null : lastOrderResult.data || null,
       });
     }
 
@@ -345,6 +367,6 @@ serve(async (req) => {
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 }
