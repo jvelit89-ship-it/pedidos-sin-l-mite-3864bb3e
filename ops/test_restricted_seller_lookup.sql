@@ -20,7 +20,7 @@ BEGIN
  PERFORM set_config('request.path','/rpc/restricted_lookup_customer',true); PERFORM set_config('request.method','POST',true); PERFORM public.hr_quality_request_guard();
  BEGIN PERFORM public.restricted_create_order(c,products,day,'sin verificar'); RAISE EXCEPTION 'FALLO: pedido sin verificar'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  x:=public.restricted_lookup_customer('00000011','999900099');
- IF x->>'status'<>'blocked' OR x?'customer' THEN RAISE EXCEPTION 'FALLO: celular incorrecto'; END IF;
+ IF x->>'status' IS DISTINCT FROM 'matched' OR x->>'phone_verified' IS DISTINCT FROM 'false' OR x->'customer'->>'id' IS DISTINCT FROM '33333333-cccc-4ccc-cccc-cccccccccc11' OR x->'customer'->>'address' IS NOT NULL OR x->'customer'?'phone' THEN RAISE EXCEPTION 'FALLO: celular opcional incorrecto debe permitir solo coincidencia por documento'; END IF;
  x:=public.restricted_lookup_customer('00000012','999900012');
  IF x->>'status'<>'new' OR x?'customer' THEN RAISE EXCEPTION 'FALLO: otra empresa'; END IF;
  x:=public.restricted_lookup_customer('00000011','999900011');

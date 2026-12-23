@@ -20,7 +20,7 @@ BEGIN
  PERFORM set_config('request.path','/rpc/restricted_lookup_customer',true); PERFORM set_config('request.method','POST',true); PERFORM public.hr_quality_request_guard();
  BEGIN PERFORM public.restricted_create_order(c,products,day,'sin verificar'); RAISE EXCEPTION 'FALLO: pedido sin verificar'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  x:=public.restricted_lookup_customer('00000011','999900099');
- IF x->>'status'<>'blocked' OR x?'customer' THEN RAISE EXCEPTION 'FALLO: celular incorrecto'; END IF;
+ IF x->>'status' IS DISTINCT FROM 'matched' OR x->>'phone_verified' IS DISTINCT FROM 'false' OR x->'customer'->>'id' IS DISTINCT FROM '33333333-cccc-4ccc-cccc-cccccccccc11' OR x->'customer'->>'address' IS NOT NULL OR x->'customer'?'phone' THEN RAISE EXCEPTION 'FALLO: celular opcional incorrecto debe permitir solo coincidencia por documento'; END IF;
  x:=public.restricted_lookup_customer('00000012','999900012');
  IF x->>'status'<>'new' OR x?'customer' THEN RAISE EXCEPTION 'FALLO: otra empresa'; END IF;
  x:=public.restricted_lookup_customer('00000011','999900011');
@@ -83,11 +83,26 @@ BEGIN
  x:=public.restricted_lookup_customer('00000099','');
  IF x->>'status'<>'new' THEN RAISE EXCEPTION 'FALLO: documento nuevo'; END IF;
  x:=public.restricted_lookup_customer('00000011','999900099');
- IF x->>'status'<>'blocked' OR x?'customer' THEN RAISE EXCEPTION 'FALLO: celular incorrecto'; END IF;
+ IF x->>'status' IS DISTINCT FROM 'matched' OR x->>'phone_verified' IS DISTINCT FROM 'false' OR x->'customer'->>'id' IS DISTINCT FROM '33333333-cccc-4ccc-cccc-cccccccccc11' OR x->'customer'->>'address' IS NOT NULL OR x->'customer'?'phone' THEN RAISE EXCEPTION 'FALLO: celular opcional incorrecto debe permitir solo coincidencia por documento'; END IF;
  x:=public.restricted_lookup_customer('00000011','999900011');
  IF x->>'status'<>'matched' OR x->>'phone_verified'<>'true' OR x->'customer'->>'address'<>'Dirección de prueba' THEN RAISE EXCEPTION 'FALLO: celular correcto'; END IF;
  RAISE NOTICE 'PASS: celular opcional, documento exacto, dirección privada, pedido autorizado, cliente nuevo y celular correcto/incorrecto';
 END $$;
+-- Keep the wrong-document/known-phone protection even when phone is optional.
+RESET ROLE;
+SET LOCAL ROLE supabase_admin;
+DELETE FROM public.restricted_customer_checks WHERE seller_id='11111111-aaaa-4aaa-aaaa-aaaaaaaaaa11';
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+DO $
+DECLARE x jsonb;
+BEGIN
+ x:=public.restricted_lookup_customer('00000099','999900011');
+ IF x->>'status' IS DISTINCT FROM 'blocked' OR x?'customer' THEN RAISE EXCEPTION 'FALLO: celular de otra ficha no debe autorizar un documento desconocido'; END IF;
+ x:=public.restricted_lookup_customer('00000011','123');
+ IF x->>'status' IS DISTINCT FROM 'invalid' OR x?'customer' THEN RAISE EXCEPTION 'FALLO: celular inválido'; END IF;
+ RAISE NOTICE 'PASS: no se autoriza por celular solo';
+END $;
 SELECT set_config('request.jwt.claims','{"sub":"bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbb11","role":"authenticated"}',true);
 DO $$ BEGIN
  BEGIN PERFORM public.restricted_lookup_customer('00000011','999900011'); RAISE EXCEPTION 'FALLO: RPC vendedor normal'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
