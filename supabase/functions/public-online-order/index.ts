@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { limaDeliveryDate, resolveOnlineDeliveryDate } from "./delivery-date.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -72,6 +73,7 @@ serve(async (req) => {
         products: prods.data ?? [],
         vendedores: vends.data ?? [],
         pricingRules: rules.data ?? [],
+        minimumDeliveryDate: limaDeliveryDate(),
       });
     }
 
@@ -133,6 +135,7 @@ serve(async (req) => {
         vendedorId,
         isFactoryDirect,
         redeemPoints,
+        deliveryDate,
         items,
       } = body as {
         companyId: string;
@@ -144,6 +147,7 @@ serve(async (req) => {
         vendedorId?: string | null;
         isFactoryDirect: boolean;
         redeemPoints?: number;
+        deliveryDate?: string | null;
         items: Array<{
           product_id: string;
           quantity: number;
@@ -153,6 +157,10 @@ serve(async (req) => {
 
       if (!companyId || !documentId || !Array.isArray(items) || !items.length || items.length > 30 || !["dni","ruc"].includes(documentType)) {
         return json({ error: "Datos incompletos" }, 400);
+      }
+      const scheduledDeliveryDate = resolveOnlineDeliveryDate(deliveryDate);
+      if (!scheduledDeliveryDate) {
+        return json({ error: "Selecciona una fecha de entrega válida, desde hoy en adelante." }, 400);
       }
       // Basic input validation
       if (documentType === "dni" && !/^\d{8}$/.test(documentId)) {
@@ -292,6 +300,7 @@ serve(async (req) => {
           order_source: "online",
           is_factory_direct: !!isFactoryDirect,
           delivery_address: safeAddress,
+          delivery_date: scheduledDeliveryDate,
           vendedor_id: !isFactoryDirect ? vendedorId : null,
           vendedor_name: vendedorName,
         })
@@ -350,6 +359,7 @@ serve(async (req) => {
         success: true,
         orderId: order.id,
         trackingCode: order.tracking_code,
+        deliveryDate: scheduledDeliveryDate,
         total: Number(finalOrder?.total ?? total),
         loyaltyDiscount,
         pointsRemaining: checked.customer_id ? Number(loyaltyAfter?.points_balance || 0) : null,

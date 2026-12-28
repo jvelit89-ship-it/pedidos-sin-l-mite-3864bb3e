@@ -38,6 +38,8 @@ import {
 } from 'lucide-react';
 import { useSettings } from '@/contexts/SettingsContext';
 import { DirectOrderLanding } from '@/components/public/DirectOrderLanding';
+import { getTodayLimaDateKey } from '@/lib/limaTime';
+import { formatDeliveryDay } from '@/lib/orderDeliveryDays';
 
 interface Product {
   id: string;
@@ -84,6 +86,8 @@ export default function DirectOrderPage() {
   const [orderSource, setOrderSource] = useState<'vendedor' | 'factory'>('factory');
   const [selectedVendedorId, setSelectedVendedorId] = useState('');
   const [selectedProducts, setSelectedProducts] = useState<Record<string, number>>({});
+  const [deliveryDate, setDeliveryDate] = useState(getTodayLimaDateKey);
+  const minimumDeliveryDate = getTodayLimaDateKey();
 
   useEffect(() => {
     if (companyId === DEFAULT_COMPANY_ID && window.location.pathname.startsWith('/pedidos-directos/')) {
@@ -106,6 +110,9 @@ export default function DirectOrderPage() {
         setProducts(data.products || []);
         setVendedores(data.vendedores || []);
         setPricingRules(data.pricingRules || []);
+        if (typeof data.minimumDeliveryDate === 'string') {
+          setDeliveryDate(current => current < data.minimumDeliveryDate ? data.minimumDeliveryDate : current);
+        }
       } catch (error) {
         console.error('Error fetching data:', error);
       } finally {
@@ -329,6 +336,10 @@ export default function DirectOrderPage() {
 
   const submitOrder = async () => {
     if (!customer || Object.keys(selectedProducts).length === 0) return;
+    if (!deliveryDate || deliveryDate < getTodayLimaDateKey()) {
+      toast.error('Selecciona una fecha de entrega válida desde hoy en adelante.');
+      return;
+    }
     setLoading(true);
 
     try {
@@ -353,6 +364,7 @@ export default function DirectOrderPage() {
           vendedorId: orderSource === 'vendedor' ? selectedVendedorId : null,
           isFactoryDirect: orderSource === 'factory',
           redeemPoints,
+          deliveryDate,
           items,
         }
       });
@@ -973,14 +985,24 @@ export default function DirectOrderPage() {
                     })}
                   </div>
 
-                  <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 flex gap-3">
-                    <Clock3 className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-blue-900">Entrega programada</p>
-                      <p className="text-xs text-blue-800 mt-1">
-                        Nuestros pedidos para distribuidores se programan con una atención aproximada de hasta 24 horas, según ruta y disponibilidad.
-                      </p>
-                    </div>
+                  <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 space-y-3">
+                    <Label htmlFor="public-delivery-date" className="flex items-center gap-2 font-bold text-blue-900">
+                      <Clock3 className="w-5 h-5 text-blue-600 shrink-0" />
+                      Fecha solicitada de entrega
+                    </Label>
+                    <Input
+                      id="public-delivery-date"
+                      type="date"
+                      value={deliveryDate}
+                      min={minimumDeliveryDate}
+                      onChange={(event) => setDeliveryDate(event.target.value)}
+                      required
+                      disabled={loading}
+                      className="h-12 bg-white w-full min-w-0"
+                    />
+                    <p className="text-xs text-blue-800">
+                      Elige el día en que necesitas recibir tu pedido. La atención depende de la ruta y disponibilidad; no se garantiza una hora exacta.
+                    </p>
                   </div>
 
                   <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
@@ -1053,7 +1075,7 @@ export default function DirectOrderPage() {
 
                   <div className="flex gap-3 pt-4">
                     <Button variant="outline" className="flex-1 h-12" onClick={() => setStep(4)} disabled={loading}><ChevronLeft className="w-4 h-4 mr-1" /> Atrás</Button>
-                    <Button className="flex-[2] h-12 text-lg font-bold shadow-lg" onClick={submitOrder} disabled={loading}>
+                    <Button className="flex-[2] h-12 text-lg font-bold shadow-lg" onClick={submitOrder} disabled={loading || !deliveryDate || deliveryDate < minimumDeliveryDate}>
                       {loading ? <Loader2 className="animate-spin" /> : 'Confirmar Pedido'}
                     </Button>
                   </div>
@@ -1076,8 +1098,9 @@ export default function DirectOrderPage() {
                 <div className="rounded-2xl bg-blue-50 border border-blue-100 p-4 flex gap-3">
                   <Clock3 className="w-5 h-5 text-blue-600 shrink-0" />
                   <div>
-                    <p className="font-bold text-blue-900">Entrega programada</p>
-                    <p className="text-xs text-blue-800">La atención se realiza aproximadamente dentro de 24 horas, según la ruta programada.</p>
+                    <p className="font-bold text-blue-900">Fecha solicitada de entrega</p>
+                    <p className="text-sm font-semibold capitalize text-blue-900">{formatDeliveryDay(orderResult?.deliveryDate || deliveryDate, 'es', true)}</p>
+                    <p className="text-xs text-blue-800">Sujeta a ruta y disponibilidad.</p>
                   </div>
                 </div>
 
