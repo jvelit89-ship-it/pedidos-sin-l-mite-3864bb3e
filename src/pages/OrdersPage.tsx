@@ -14,6 +14,8 @@ import { DeleteOrdersDialog } from '@/components/DeleteOrdersDialog';
 import { MarkDeliveredOTPDialog } from '@/components/MarkDeliveredOTPDialog';
 import { DailyClosing } from '@/components/dashboard/DailyClosing';
 import { BusinessDaySelector } from '@/components/BusinessDaySelector';
+import { DeliveryDaySelector } from '@/components/DeliveryDaySelector';
+import { requestedDeliveryDay, filterByDeliveryDay, getDeliveryDayCounts, groupByDeliveryDay, formatDeliveryDay } from '@/lib/orderDeliveryDays';
 import { DeletedOrdersArchivePanel } from '@/components/DeletedOrdersArchivePanel';
 import { useOrders } from '@/hooks/useOrders';
 import { BackorderProductsSummary } from '@/components/BackorderProductsSummary';
@@ -23,7 +25,7 @@ import { useSettings } from '@/contexts/SettingsContext';
 import { useVendedores, useRepartidores } from '@/hooks/useTeam';
 import { supabase } from '@/integrations/supabase/client';
 import { ORDER_STATUS_CONFIG, OrderStatus } from '@/types';
-import { getTodayBusinessDateKey, getBusinessDateKey } from '@/lib/limaTime';
+import { getTodayBusinessDateKey, getBusinessDateKey, getTodayLimaDateKey } from '@/lib/limaTime';
 import { exportToPDF, exportToXLS, ExportOrder } from '@/lib/orderExport';
 import { toast } from 'sonner';
 import { 
@@ -48,7 +50,8 @@ import {
   XCircle,
   FileText,
   MoreVertical,
-  Share2
+  Share2,
+  CalendarDays
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { es, enUS } from 'date-fns/locale';
@@ -106,6 +109,11 @@ export default function OrdersPage() {
 
   // History date filter (business day)
   const [historyDate, setHistoryDate] = useState(getTodayBusinessDateKey());
+  // Scheduling follows the date requested by the customer (calendar day in
+  // Lima), independently of the 22:30 accounting cutoff used for history.
+  const todayDeliveryDay = getTodayLimaDateKey();
+  const [selectedDeliveryDay, setSelectedDeliveryDay] = useState<string | null>(null);
+  const deliveryDay = selectedDeliveryDay ?? todayDeliveryDay;
 
   const { orders, loading, refetch } = useOrders({
     mode: 'orders-page',
@@ -121,7 +129,7 @@ export default function OrdersPage() {
   const [repartidorFilter, setRepartidorFilter] = useState<string>('all');
   
   // Selection
-  const [selectedOrders, setSelectedOrders] = useState<string[]>([]);
+  const [selectedOrderIds, setSelectedOrders] = useState<string[]>([]);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteAll, setDeleteAll] = useState(false);
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
@@ -149,7 +157,7 @@ export default function OrdersPage() {
     return true;
   });
 
-  // Active orders: pending, preparation, ready, delivery (no date filter)
+  // Active orders across all dates for tab counts, then filter by requested day.
   const activeOrders = useMemo(() => {
     return roleFilteredOrders.filter((order: Order) => 
       ACTIVE_STATUSES.includes(order.status)
@@ -169,12 +177,31 @@ export default function OrdersPage() {
     });
   }, [roleFilteredOrders, historyDate]);
 
-  // Current tab orders
-  const currentOrders = useMemo(() => {
-    if (activeTab === 'active') return activeOrders;
-    if (activeTab === 'backorders') return roleFilteredOrders.filter((o: Order) => o.status === 'backorder');
-    return historyOrders;
-  }, [activeTab, activeOrders, historyOrders, roleFilteredOrders]);
+  const backorderOrders = useMemo(() => {
+    return roleFilteredOrders.filter((order: Order) => order.status === 'backorder');
+  }, [roleFilteredOrders]);
+
+  const tabOrders = activeTab === 'active' ? activeOrders : activeTab === 'backorders' ? backorderOrders : historyOrders;
+  const deliveryDayCounts = useMemo(
+    () => getDeliveryDayCounts(tabOrders, todayDeliveryDay),
+    [tabOrders, todayDeliveryDay],
+  );
+
+  // All operational date, search, export and bulk-action scopes use this list.
+  // History retains its original delivered/completed business-day semantics.
+  const currentOrders = useMemo(
+    () => activeTab === 'history' ? tabOrders : filterByDeliveryDay(tabOrders, deliveryDay, todayDeliveryDay),
+    [tabOrders, activeTab, deliveryDay, todayDeliveryDay],
+  );
+  const selectedOrders = useMemo(() => {
+    const ids = new Set(currentOrders.map(order => order.id));
+    return selectedOrderIds.filter(id => ids.has(id));
+  }, [currentOrders, selectedOrderIds]);
+
+  const handleDeliveryDayChange = (day: string) => {
+    setSelectedDeliveryDay(day === todayDeliveryDay ? null : day);
+    setSelectedOrders([]);
+  };
 
   // Include active drivers and historical assignments present in this tab.
   const driverFilterKey = (order: Order) => {
@@ -186,7 +213,7 @@ export default function OrdersPage() {
   };
   const driverOptions = new Map<string, string>();
   repartidores.filter(r => r.active).forEach(r => driverOptions.set(r.id, r.name));
-  currentOrders.forEach(order => {
+  tabOrders.forEach(order => {
     const key = driverFilterKey(order);
     if (key !== 'unassigned' && !driverOptions.has(key)) {
       driverOptions.set(key, order.repartidor_name || repartidores.find(r => r.id === order.repartidor_id)?.name || (settings.language === 'es' ? `Repartidor ${key.slice(0,8)}` : `Driver ${key.slice(0,8)}`));
@@ -214,6 +241,11 @@ export default function OrdersPage() {
       return matchesSearch && matchesStatus && matchesVendedor && matchesRepartidor;
     });
   }, [currentOrders, searchTerm, statusFilter, vendedorFilter, repartidorFilter, repartidores, activeTab]);
+
+  const visibleOrderGroups = useMemo(() => activeTab === 'history'
+    ? [{ day: null, orders: filteredOrders }]
+    : groupByDeliveryDay(filteredOrders),
+    [activeTab, filteredOrders]);
 
   // Use the same visible/selected order set as the list and selected-price total.
   const pendingProducts = useMemo(() => {
@@ -454,11 +486,6 @@ export default function OrdersPage() {
     handleExport(statusOrders, `pedidos_${statusName}`, type);
   };
 
-  // Backorder orders
-  const backorderOrders = useMemo(() => {
-    return roleFilteredOrders.filter((order: Order) => order.status === 'backorder');
-  }, [roleFilteredOrders]);
-
   const backorderCount = backorderOrders.length;
 
   // Count stats for tabs
@@ -540,6 +567,17 @@ export default function OrdersPage() {
             Historial
           </TabsTrigger>
         </TabsList>
+
+        {activeTab !== 'history' && (
+          <DeliveryDaySelector
+            value={deliveryDay}
+            today={todayDeliveryDay}
+            counts={deliveryDayCounts}
+            visibleCount={filteredOrders.length}
+            language={settings.language}
+            onChange={handleDeliveryDayChange}
+          />
+        )}
 
         {activeTab === 'backorders' && !loading && (
           <BackorderProductsSummary summary={pendingProducts} selected={selectedOrders.length > 0} language={settings.language} />
@@ -790,31 +828,35 @@ export default function OrdersPage() {
             <CardContent className="py-12 text-center">
           <Package className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" />
               <p className="text-lg font-medium text-muted-foreground">
-                {activeTab === 'active' 
-                  ? '¡Sin pedidos activos!'
-                  : activeTab === 'backorders'
-                    ? '¡Sin pre-pedidos!'
-                    : 'Sin pedidos en esta fecha'}
+                {activeTab === 'history' ? (settings.language === 'es' ? 'Sin pedidos en esta fecha' : 'No orders on this date')
+                  : settings.language === 'es' ? 'Sin pedidos en esta vista' : 'No orders in this view'}
               </p>
               <p className="text-sm text-muted-foreground mt-1">
-                {searchTerm || statusFilter !== 'all' 
-                  ? 'Intenta cambiar los filtros de búsqueda'
-                  : activeTab === 'active'
-                    ? 'Todos los pedidos están completados'
-                    : activeTab === 'backorders'
-                      ? 'Los pre-pedidos se crean automáticamente cuando no hay stock disponible'
-                      : 'Selecciona otra fecha para ver el historial'}
+                {settings.language === 'es'
+                  ? 'Selecciona otra fecha o cambia los filtros de búsqueda.'
+                  : 'Choose another date or change the search filters.'}
               </p>
             </CardContent>
           </Card>
         ) : (
           <div className="space-y-3 mt-4">
-            {filteredOrders.map((order: Order, index: number) => (
+            {visibleOrderGroups.map(group => (
+              <section key={activeTab === 'history' ? 'history' : group.day ?? 'unscheduled'} className="space-y-3">
+                {activeTab !== 'history' && ['all', 'overdue'].includes(deliveryDay) && (
+                  <div className="flex flex-wrap items-center gap-2 px-1 pt-2">
+                    <CalendarDays className="w-4 h-4 text-muted-foreground" />
+                    <h3 className="text-sm font-semibold capitalize">
+                      {group.day ? formatDeliveryDay(group.day, settings.language, true) : settings.language === 'es' ? 'Sin fecha de entrega' : 'No delivery date'}
+                    </h3>
+                    <Badge variant="secondary">{group.orders.length}</Badge>
+                  </div>
+                )}
+            {group.orders.map((order: Order, index: number) => (
               <motion.div
                 key={order.id}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.03 }}
+                transition={{ delay: Math.min(index, 10) * 0.03 }}
               >
                 <Card 
                   className={`card-interactive cursor-pointer ${selectedOrders.includes(order.id) ? 'ring-2 ring-primary' : ''}`}
@@ -883,6 +925,14 @@ export default function OrdersPage() {
                               <span className="font-medium text-foreground break-words">{order.repartidor_name || repartidores.find(r => r.id === order.repartidor_id)?.name || (settings.language === 'es' ? 'Sin asignar' : 'Unassigned')}</span>
                             </span>
                           </div>
+                          {activeTab !== 'history' && (
+                            <div className="sm:hidden flex items-center gap-1.5 mt-2 text-xs font-medium">
+                              <CalendarDays className="w-3.5 h-3.5 shrink-0 text-primary" />
+                              {settings.language === 'es' ? 'Entrega:' : 'Delivery:'} {requestedDeliveryDay(order)
+                                ? formatDeliveryDay(requestedDeliveryDay(order)!, settings.language)
+                                : settings.language === 'es' ? 'Sin fecha' : 'No date'}
+                            </div>
+                          )}
                           {order.delivery_address && (
                             <div className="flex items-center gap-2 mt-2 text-xs text-muted-foreground">
                               <span>📍 {order.delivery_address}</span>
@@ -891,13 +941,29 @@ export default function OrdersPage() {
                         </div>
                         <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
 
-                          <div className="text-right hidden sm:block">
-                            <p className="text-sm font-medium">
-                              {format(new Date(order.created_at), 'dd MMM', { locale })}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {format(new Date(order.created_at), 'HH:mm')}
-                            </p>
+                          <div className="text-right hidden sm:block shrink-0">
+                            {activeTab !== 'history' ? (
+                              <>
+                                <p className="text-xs text-muted-foreground">{settings.language === 'es' ? 'Entrega solicitada' : 'Requested delivery'}</p>
+                                <p className="text-sm font-semibold">
+                                  {requestedDeliveryDay(order)
+                                    ? formatDeliveryDay(requestedDeliveryDay(order)!, settings.language)
+                                    : settings.language === 'es' ? 'Sin fecha' : 'No date'}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {settings.language === 'es' ? 'Registro:' : 'Created:'} {format(new Date(order.created_at), 'dd MMM · HH:mm', { locale })}
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-sm font-medium">
+                                  {format(new Date(order.created_at), 'dd MMM', { locale })}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {format(new Date(order.created_at), 'HH:mm')}
+                                </p>
+                              </>
+                            )}
                           </div>
                           <ChevronRight className="w-5 h-5 text-muted-foreground" />
                         </div>
@@ -906,6 +972,8 @@ export default function OrdersPage() {
                   </CardContent>
                 </Card>
               </motion.div>
+            ))}
+              </section>
             ))}
           </div>
         )}
