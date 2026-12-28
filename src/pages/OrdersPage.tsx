@@ -16,6 +16,8 @@ import { DailyClosing } from '@/components/dashboard/DailyClosing';
 import { BusinessDaySelector } from '@/components/BusinessDaySelector';
 import { DeletedOrdersArchivePanel } from '@/components/DeletedOrdersArchivePanel';
 import { useOrders } from '@/hooks/useOrders';
+import { BackorderProductsSummary } from '@/components/BackorderProductsSummary';
+import { summarizeBackorderProducts, formatPendingQuantity, pendingUnitLabel } from '@/lib/backorderProducts';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useVendedores, useRepartidores } from '@/hooks/useTeam';
@@ -81,6 +83,7 @@ interface Order {
   };
   order_items?: Array<{
     id: string;
+    product_id?: string;
     product_name: string;
     quantity: number;
     unit_price: number;
@@ -211,6 +214,15 @@ export default function OrdersPage() {
       return matchesSearch && matchesStatus && matchesVendedor && matchesRepartidor;
     });
   }, [currentOrders, searchTerm, statusFilter, vendedorFilter, repartidorFilter, repartidores, activeTab]);
+
+  // Use the same visible/selected order set as the list and selected-price total.
+  const pendingProducts = useMemo(() => {
+    const selectedIds = new Set(selectedOrders);
+    const source = activeTab === 'backorders'
+      ? (selectedIds.size > 0 ? currentOrders.filter(order => selectedIds.has(order.id)) : filteredOrders)
+      : [];
+    return summarizeBackorderProducts(source);
+  }, [activeTab, currentOrders, filteredOrders, selectedOrders]);
 
   // Sum the actual selected orders, including selections hidden by search/filter.
   // Work in cents to avoid floating-point rounding differences.
@@ -529,6 +541,10 @@ export default function OrdersPage() {
           </TabsTrigger>
         </TabsList>
 
+        {activeTab === 'backorders' && !loading && (
+          <BackorderProductsSummary summary={pendingProducts} selected={selectedOrders.length > 0} language={settings.language} />
+        )}
+
         {/* History date selector */}
         {activeTab === 'history' && (
           <Card className="mt-4">
@@ -845,6 +861,16 @@ export default function OrdersPage() {
                             <span>•</span>
                             <span className="font-medium text-foreground">{formatCurrency(order.total)}</span>
                           </div>
+                          {activeTab === 'backorders' && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {summarizeBackorderProducts([order]).rows.map(row => (
+                                <span key={row.key} title={row.name} className="inline-flex flex-wrap items-baseline gap-x-1.5 rounded-md border border-primary/20 bg-primary/5 px-2 py-1 text-xs">
+                                  <span className="font-semibold tabular-nums text-primary">{formatPendingQuantity(row.quantity, settings.language)} {pendingUnitLabel(row.unit, row.quantity, settings.language)}</span>
+                                  <span className="min-w-0 break-words text-foreground">{row.kind === 'ice' ? (settings.language === 'es' ? 'Hielo ' : 'Ice ') : row.kind === 'water' ? (settings.language === 'es' ? 'Agua ' : 'Water ') : ''}{row.label}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs sm:text-sm">
                             <span className="inline-flex items-center gap-1.5 min-w-0">
                               <User className="h-3.5 w-3.5 shrink-0 text-primary" />
