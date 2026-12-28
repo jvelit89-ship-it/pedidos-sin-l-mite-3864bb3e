@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSettings } from '@/contexts/SettingsContext';
 import { getBusinessDateKey, getTodayBusinessDateKey, getBusinessDayCutoff, getBusinessDayUtcRange } from '@/lib/limaTime';
 import { DailyClosingHistory } from './DailyClosingHistory';
+import { ClosingOrderValues, ClosingProductBreakdown } from './ClosingOrderBreakdown';
+import { summarizeClosingOrders, type ClosingOrderSummary } from '@/lib/closingOrderSummary';
+import { fetchClosingOrders } from '@/lib/fetchClosingOrders';
 import { supabase } from '@/integrations/supabase/client';
 import { 
   Calendar, 
@@ -47,7 +50,7 @@ interface DailyStats {
   prepaidWithdrawalUnits: number;
   avgDeliveryTime: number;
   deliveryRate: number;
-  topProducts: { name: string; quantity: number }[];
+  orderSummary: ClosingOrderSummary;
   topVendedor?: { name: string; orders: number };
   topRepartidor?: { name: string; deliveries: number };
 }
@@ -57,7 +60,7 @@ interface DailyClosingProps {
   refetchOrders: () => Promise<void>;
 }
 
-export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
+export function DailyClosing({ refetchOrders }: DailyClosingProps) {
   const { user } = useAuth();
   const { formatCurrency } = useSettings();
   const [isOpen, setIsOpen] = useState(false);
@@ -66,6 +69,10 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
   const [cashClosing, setCashClosing] = useState<{regular_revenue:number;package_payments:number;withdrawal_units:number}|null>(null);
   const [cashError, setCashError] = useState(false);
   const [isRecalculating, setIsRecalculating] = useState(false);
+
+  const [closingOrders, setClosingOrders] = useState<OrderWithItems[] | null>(null);
+  const [ordersError, setOrdersError] = useState(false);
+  const ordersRequest = useRef(0);
 
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
   const isVendedor = user?.role === 'vendedor';
@@ -79,6 +86,41 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
     setCashClosing(data[0]);setCashError(false);
   };
   useEffect(()=>{if(!user?.companyId)return;setCashClosing(null);void fetchCashClosing();const id=window.setInterval(()=>void fetchCashClosing(),30000);return ()=>window.clearInterval(id);},[user?.companyId,user?.vendedorId,user?.repartidorId,isOpen]);
+
+  const fetchDailyOrders = useCallback(async () => {
+    const request = ++ordersRequest.current;
+    if (!user?.companyId) return;
+    try {
+      const { start, end } = getBusinessDayUtcRange(getTodayBusinessDateKey());
+      const data = await fetchClosingOrders(start, end, user.companyId, {
+        vendorId: isVendedor ? user.vendedorId : null,
+        driverId: isRepartidor ? user.repartidorId : null,
+      });
+      if (request === ordersRequest.current) {
+        setClosingOrders(data);
+        setOrdersError(false);
+      }
+    } catch (error) {
+      if (request === ordersRequest.current) {
+        setClosingOrders(null);
+        setOrdersError(true);
+      }
+      throw error;
+    }
+  }, [user?.companyId, user?.vendedorId, user?.repartidorId, isVendedor, isRepartidor]);
+
+  useEffect(() => {
+    setClosingOrders(null);
+    setOrdersError(false);
+    if (!isOpen || !user?.companyId) return;
+    const refresh = () => void fetchDailyOrders().catch(console.error);
+    refresh();
+    const interval = window.setInterval(refresh, 30000);
+    return () => {
+      window.clearInterval(interval);
+      ordersRequest.current++;
+    };
+  }, [isOpen, user?.companyId, fetchDailyOrders]);
 
   // Fetch distributor prepayments
   const fetchDistributorPrepayments = async () => {
@@ -117,6 +159,7 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
     try {
       await Promise.all([
         refetchOrders(),
+        fetchDailyOrders(),
         fetchDistributorPrepayments(),
         fetchCashClosing()
       ]);
@@ -152,7 +195,7 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
   // Calculate today's statistics using actual delivery date
   const dailyStats = useMemo<DailyStats>(() => {
     const today = getTodayBusinessDateKey();
-    const todayOrders = orders.filter(o => {
+    const todayOrders = (closingOrders ?? []).filter(o => {
       // Delivered orders: group by delivered_at
       if (o.status === 'delivered' && o.delivered_at) {
         return getBusinessDateKey(o.delivered_at) === today;
@@ -204,18 +247,7 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
       ? Math.round((deliveredOrders.length / filteredOrders.length) * 100)
       : 0;
 
-    // Top products
-    const productCounts = new Map<string, number>();
-    filteredOrders.forEach(order => {
-      order.order_items?.forEach(item => {
-        const current = productCounts.get(item.product_name) || 0;
-        productCounts.set(item.product_name, current + item.quantity);
-      });
-    });
-    const topProducts = Array.from(productCounts.entries())
-      .map(([name, quantity]) => ({ name, quantity }))
-      .sort((a, b) => b.quantity - a.quantity)
-      .slice(0, 5);
+    const orderSummary = summarizeClosingOrders(filteredOrders);
 
     // Top vendedor (only for admin)
     let topVendedor: { name: string; orders: number } | undefined;
@@ -262,11 +294,11 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
       prepaidWithdrawalUnits: Number(cashClosing?.withdrawal_units || 0),
       avgDeliveryTime,
       deliveryRate,
-      topProducts,
+      orderSummary,
       topVendedor,
       topRepartidor,
     };
-  }, [orders, user, isAdmin, isVendedor, isRepartidor, distributorPrepayments, cashClosing]);
+  }, [closingOrders, user, isAdmin, isVendedor, isRepartidor, distributorPrepayments, cashClosing]);
 
   const formatTime = (minutes: number): string => {
     if (minutes < 60) return `${minutes} min`;
@@ -345,7 +377,7 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
               {getRoleTitle()}
             </DialogTitle>
             <p className="text-sm text-muted-foreground">
-              {format(new Date(), "EEEE, d 'de' MMMM yyyy", { locale: es })}
+              {format(new Date(`${getTodayBusinessDateKey()}T12:00:00-05:00`), "EEEE, d 'de' MMMM yyyy", { locale: es })}
             </p>
           </DialogHeader>
 
@@ -380,6 +412,11 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
                 </div>
               )}
 
+              {closingOrders === null ? (
+                <p className="text-sm text-muted-foreground py-4 text-center" role="status">
+                  {ordersError ? 'No se pudieron consultar los pedidos completos. Reintenta el cálculo.' : 'Consultando todos los pedidos del cierre…'}
+                </p>
+              ) : <>
               {/* Total Orders Banner */}
               <Card className="bg-primary/10 border-primary/20">
                 <CardContent className="p-4">
@@ -421,10 +458,10 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
                 <Card>
                   <CardContent className="p-4 space-y-3">
                     {/* Total Revenue (including prepayments) */}
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <DollarSign className="w-5 h-5 text-[hsl(var(--status-delivered))]" />
-                        <span className="text-sm font-medium">Ingresos del día</span>
+                        <span className="text-sm font-medium">Ingresos reconocidos del día</span>
                       </div>
                       <span className="text-2xl font-bold text-[hsl(var(--status-delivered))]">
                         {cashClosing ? formatCurrency(dailyStats.totalRevenue + dailyStats.distributorPrepayments + dailyStats.packagePayments) : '—'}
@@ -434,8 +471,8 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
                     {/* Breakdown */}
                     <div className="text-sm space-y-1 pt-2 border-t">
                       <div className="flex items-center justify-between text-muted-foreground">
-                        <span>Ventas regulares</span>
-                        <span>{cashClosing ? formatCurrency(dailyStats.totalRevenue) : '—'}</span>
+                        <span>Ventas regulares entregadas</span>
+                        <span className="shrink-0">{cashClosing ? formatCurrency(dailyStats.totalRevenue) : '—'}</span>
                       </div>
                       {cashClosing && <>
                         <div className="flex items-center justify-between text-purple-600"><span>Paquetes prepagados cobrados</span><span className="font-medium">{formatCurrency(dailyStats.packagePayments)}</span></div>
@@ -455,6 +492,8 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
                   </CardContent>
                 </Card>
               )}
+
+              {(isAdmin || isVendedor) && <ClosingOrderValues summary={dailyStats.orderSummary} formatCurrency={formatCurrency} />}
 
               {/* Performance Metrics */}
               <Card>
@@ -497,31 +536,7 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
                 </CardContent>
               </Card>
 
-              {/* Top Products */}
-              {dailyStats.topProducts.length > 0 && (
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm flex items-center gap-2">
-                      <Package className="w-4 h-4" />
-                      Productos más vendidos
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-2">
-                      {dailyStats.topProducts.map((product, index) => (
-                        <div key={product.name} className="flex items-center justify-between">
-                          <span className="text-sm truncate flex-1">
-                            {index + 1}. {product.name}
-                          </span>
-                          <Badge variant="secondary" className="ml-2">
-                            x{product.quantity}
-                          </Badge>
-                        </div>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
+              <ClosingProductBreakdown summary={dailyStats.orderSummary} />
 
               {/* Top Performers (Admin only) */}
               {isAdmin && (dailyStats.topVendedor || dailyStats.topRepartidor) && (
@@ -558,6 +573,7 @@ export function DailyClosing({ orders, refetchOrders }: DailyClosingProps) {
               <p className="text-center text-xs text-muted-foreground">
                 Horario laboral: {WORK_START_HOUR}:00 - {WORK_END_HOUR}:00
               </p>
+              </>}
             </TabsContent>
 
             {isAdmin && (

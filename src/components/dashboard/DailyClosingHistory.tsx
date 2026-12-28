@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +9,9 @@ import type { OrderWithItems } from '@/hooks/useOrders';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
+import { ClosingOrderValues, ClosingProductBreakdown } from './ClosingOrderBreakdown';
+import { summarizeClosingOrders, type ClosingOrderSummary } from '@/lib/closingOrderSummary';
+import { fetchClosingOrders } from '@/lib/fetchClosingOrders';
 import { 
   Calendar, 
   ChevronLeft, 
@@ -41,7 +44,7 @@ interface DayStats {
   distributorPrepayments: number;
   packagePayments: number;
   withdrawalUnits: number;
-  topProducts: { name: string; quantity: number }[];
+  orderSummary: ClosingOrderSummary;
   topVendedor?: { name: string; orders: number };
   topRepartidor?: { name: string; deliveries: number };
 }
@@ -66,6 +69,9 @@ export function DailyClosingHistory() {
   const [selectedMonth, setSelectedMonth] = useState(new Date());
   const [firstHistoryMonth, setFirstHistoryMonth] = useState<Date | null>(null);
   const [monthOrders, setMonthOrders] = useState<OrderWithItems[]>([]);
+  const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [ordersError, setOrdersError] = useState(false);
+  const ordersRequest = useRef(0);
   const [selectedDay, setSelectedDay] = useState<DayStats | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [distributorCredits, setDistributorCredits] = useState<DistributorCredit[]>([]);
@@ -115,23 +121,23 @@ export function DailyClosingHistory() {
   }, [selectedMonth]);
 
   const fetchMonthOrders = useCallback(async () => {
+    const request = ++ordersRequest.current;
+    if (!user?.companyId) return;
     const { start, end } = getSelectedMonthRange();
-    let query = supabase
-      .from('orders')
-      .select('*, order_items(*), customers(customer_type, phone)')
-      .or(
-        `and(status.eq.delivered,delivered_at.gte.${start},delivered_at.lt.${end}),` +
-        `and(status.neq.delivered,created_at.gte.${start},created_at.lt.${end})`
-      )
-      .order('created_at', { ascending: false });
-
-    if (user?.companyId) {
-      query = query.eq('company_id', user.companyId);
-    }
-
-    const { data, error } = await query;
-    if (!error && data) {
-      setMonthOrders(data as unknown as OrderWithItems[]);
+    try {
+      const data = await fetchClosingOrders(start, end, user.companyId);
+      if (request === ordersRequest.current) {
+        setMonthOrders(data);
+        setOrdersLoaded(true);
+        setOrdersError(false);
+      }
+    } catch (error) {
+      if (request === ordersRequest.current) {
+        setMonthOrders([]);
+        setOrdersLoaded(false);
+        setOrdersError(true);
+      }
+      throw error;
     }
   }, [getSelectedMonthRange, user?.companyId]);
 
@@ -169,8 +175,14 @@ export function DailyClosingHistory() {
   }, [fetchFirstHistoryMonth]);
 
   useEffect(() => {
-    fetchMonthOrders();
+    setOrdersLoaded(false);
+    setOrdersError(false);
+    setMonthOrders([]);
+    setSelectedDay(null);
+    setIsDialogOpen(false);
+    void fetchMonthOrders().catch(console.error);
     fetchDistributorCredits();
+    return () => { ordersRequest.current++; };
   }, [fetchMonthOrders, fetchDistributorCredits]);
 
   // Manual recalculate function
@@ -226,18 +238,7 @@ export function DailyClosingHistory() {
       // Revenue excludes distributors (they use prepaid credits)
       const totalRevenue = Number(cashRows?.[dayStr]?.regular_revenue || 0);
 
-      // Top products
-      const productCounts = new Map<string, number>();
-      dayOrders.forEach(order => {
-        order.order_items?.forEach(item => {
-          const current = productCounts.get(item.product_name) || 0;
-          productCounts.set(item.product_name, current + item.quantity);
-        });
-      });
-      const topProducts = Array.from(productCounts.entries())
-        .map(([name, quantity]) => ({ name, quantity }))
-        .sort((a, b) => b.quantity - a.quantity)
-        .slice(0, 5);
+      const orderSummary = summarizeClosingOrders(dayOrders);
 
       // Top vendedor
       const vendedorCounts = new Map<string, number>();
@@ -275,7 +276,7 @@ export function DailyClosingHistory() {
         distributorPrepayments: dayPrepayments,
         packagePayments: Number(cashRows?.[dayStr]?.package_payments || 0),
         withdrawalUnits: Number(cashRows?.[dayStr]?.withdrawal_units || 0),
-        topProducts,
+        orderSummary,
         topVendedor,
         topRepartidor,
       };
@@ -294,16 +295,9 @@ export function DailyClosingHistory() {
     const totalDistributorAmount = monthStats.reduce((sum, d) => sum + d.distributorAmount, 0);
     const totalDistributorPrepayments = monthStats.reduce((sum, d) => sum + d.distributorPrepayments, 0);
     
-    // Best selling product of the month
-    const productCounts = new Map<string, number>();
-    monthStats.forEach(day => {
-      day.topProducts.forEach(p => {
-        const current = productCounts.get(p.name) || 0;
-        productCounts.set(p.name, current + p.quantity);
-      });
-    });
-    const bestProduct = Array.from(productCounts.entries())
-      .sort((a, b) => b[1] - a[1])[0];
+    // Aggregate every product, not only the daily top five.
+    const orderSummary = summarizeClosingOrders(monthOrders);
+    const bestProduct = orderSummary.products[0];
 
     // Best vendedor of the month
     const vendedorCounts = new Map<string, number>();
@@ -338,11 +332,12 @@ export function DailyClosingHistory() {
       packagePayments: monthStats.reduce((sum,d)=>sum+d.packagePayments,0),
       withdrawalUnits: monthStats.reduce((sum,d)=>sum+d.withdrawalUnits,0),
       deliveryRate: totalOrders > 0 ? Math.round((totalDelivered / totalOrders) * 100) : 0,
-      bestProduct: bestProduct ? { name: bestProduct[0], quantity: bestProduct[1] } : null,
+      orderSummary,
+      bestProduct: bestProduct ? { name: bestProduct.name, quantity: bestProduct.requested } : null,
       bestVendedor: bestVendedor ? { name: bestVendedor[0], orders: bestVendedor[1] } : null,
       bestRepartidor: bestRepartidor ? { name: bestRepartidor[0], deliveries: bestRepartidor[1] } : null,
     };
-  }, [monthStats]);
+  }, [monthStats, monthOrders]);
 
   const handleDayClick = (dayStats: DayStats) => {
     if (dayStats.totalOrders > 0) {
@@ -422,6 +417,11 @@ export function DailyClosingHistory() {
         </p>
       )}
 
+      {!ordersLoaded ? (
+        <p className="text-sm text-muted-foreground py-4 text-center" role="status">
+          {ordersError ? 'No se pudieron consultar todos los pedidos del mes. Pulsa Recalcular.' : 'Consultando todos los pedidos del mes…'}
+        </p>
+      ) : <>
       {/* Month Summary */}
       <Card>
         <CardHeader className="pb-3">
@@ -442,7 +442,7 @@ export function DailyClosingHistory() {
             </div>
             <div className="text-center p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
               <p className="text-2xl font-bold text-blue-600">{cashRows ? formatCurrency(monthSummary.totalRevenue + monthSummary.totalDistributorPrepayments + monthSummary.packagePayments) : '—'}</p>
-              <p className="text-xs text-muted-foreground">Ingresos Totales</p>
+              <p className="text-xs text-muted-foreground">Ingresos reconocidos</p>
             </div>
             <div className="text-center p-3 bg-primary/10 rounded-lg">
               <p className="text-2xl font-bold text-primary">{monthSummary.deliveryRate}%</p>
@@ -455,7 +455,7 @@ export function DailyClosingHistory() {
           {(cashRows || monthSummary.totalDistributorPrepayments > 0 || monthSummary.totalDistributorOrders > 0) && (
             <div className="space-y-2 mb-4">
               <div className="flex items-center justify-between text-sm p-2 bg-muted/30 rounded">
-                <span className="text-muted-foreground">Ventas regulares</span>
+                <span className="text-muted-foreground">Ventas regulares entregadas</span>
                 <span>{cashRows ? formatCurrency(monthSummary.totalRevenue) : '—'}</span>
               </div>
               {cashRows && <><div className="flex items-center justify-between text-sm p-2 bg-muted/30 rounded"><span>Paquetes prepagados cobrados</span><span>{formatCurrency(monthSummary.packagePayments)}</span></div><p className="text-xs text-muted-foreground">{monthSummary.withdrawalUnits} unidades retiradas de paquetes · sin nuevo ingreso</p></>}
@@ -492,7 +492,7 @@ export function DailyClosingHistory() {
                   <div className="flex items-center gap-2 p-2 bg-amber-50 dark:bg-amber-900/20 rounded-lg">
                     <Award className="w-4 h-4 text-amber-600" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs text-muted-foreground">Más vendido</p>
+                      <p className="text-xs text-muted-foreground">Más solicitado</p>
                       <p className="text-sm font-medium truncate">{monthSummary.bestProduct.name}</p>
                       <p className="text-xs text-amber-600">x{monthSummary.bestProduct.quantity}</p>
                     </div>
@@ -523,6 +523,8 @@ export function DailyClosingHistory() {
           )}
         </CardContent>
       </Card>
+
+      <ClosingOrderValues summary={monthSummary.orderSummary} formatCurrency={formatCurrency} />
 
       {/* Calendar Grid */}
       <Card>
@@ -566,10 +568,12 @@ export function DailyClosingHistory() {
         </CardContent>
       </Card>
 
+      </>}
+
       {/* Day Detail Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
-          {selectedDay && (
+          {ordersLoaded && selectedDay && (
             <>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
@@ -600,10 +604,10 @@ export function DailyClosingHistory() {
                 {/* Revenue */}
                 <Card>
                   <CardContent className="p-4 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <DollarSign className="w-5 h-5 text-green-600" />
-                        <span className="text-sm font-medium">Ingresos del día</span>
+                        <span className="text-sm font-medium">Ingresos reconocidos del día</span>
                       </div>
                       <span className="text-2xl font-bold text-green-600">
                         {cashRows ? formatCurrency(selectedDay.totalRevenue + selectedDay.distributorPrepayments + selectedDay.packagePayments) : '—'}
@@ -614,8 +618,8 @@ export function DailyClosingHistory() {
                     {(cashRows || selectedDay.distributorPrepayments > 0 || selectedDay.distributorOrders > 0) && (
                       <div className="text-sm space-y-1 pt-2 border-t">
                         <div className="flex items-center justify-between text-muted-foreground">
-                          <span>Ventas regulares</span>
-                          <span>{cashRows ? formatCurrency(selectedDay.totalRevenue) : '—'}</span>
+                          <span>Ventas regulares entregadas</span>
+                          <span className="shrink-0">{cashRows ? formatCurrency(selectedDay.totalRevenue) : '—'}</span>
                         </div>
                         {cashRows && <><div className="flex items-center justify-between text-purple-600"><span>Paquetes prepagados cobrados</span><span>{formatCurrency(selectedDay.packagePayments)}</span></div><p className="text-xs text-muted-foreground">{selectedDay.withdrawalUnits} unidades retiradas · sin nuevo ingreso</p></>}
                         {selectedDay.distributorPrepayments > 0 && (
@@ -631,6 +635,8 @@ export function DailyClosingHistory() {
                     )}
                   </CardContent>
                 </Card>
+
+                <ClosingOrderValues summary={selectedDay.orderSummary} formatCurrency={formatCurrency} />
 
                 {/* Distributor deliveries (informational - not income) */}
                 {selectedDay.distributorOrders > 0 && (
@@ -683,31 +689,7 @@ export function DailyClosingHistory() {
                   </CardContent>
                 </Card>
 
-                {/* Top Products */}
-                {selectedDay.topProducts.length > 0 && (
-                  <Card>
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-sm flex items-center gap-2">
-                        <Package className="w-4 h-4" />
-                        Productos más vendidos
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="space-y-2">
-                        {selectedDay.topProducts.map((product, index) => (
-                          <div key={product.name} className="flex items-center justify-between">
-                            <span className="text-sm truncate flex-1">
-                              {index + 1}. {product.name}
-                            </span>
-                            <Badge variant="secondary" className="ml-2">
-                              x{product.quantity}
-                            </Badge>
-                          </div>
-                        ))}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
+                <ClosingProductBreakdown summary={selectedDay.orderSummary} />
 
                 {/* Top Performers */}
                 {(selectedDay.topVendedor || selectedDay.topRepartidor) && (
