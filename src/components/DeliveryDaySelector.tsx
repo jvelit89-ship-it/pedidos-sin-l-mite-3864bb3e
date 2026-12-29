@@ -1,4 +1,4 @@
-import { CalendarDays, AlertCircle, CalendarClock } from 'lucide-react';
+import { CalendarDays, CalendarClock } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -29,7 +29,6 @@ export function DeliveryDaySelector({ value, today, counts, visibleCount, langua
   const quickButtons = [
     { key: today, label: spanish ? 'Hoy' : 'Today', count: counts.byDate.get(today) ?? 0 },
     { key: tomorrow, label: spanish ? 'Mañana' : 'Tomorrow', count: counts.byDate.get(tomorrow) ?? 0 },
-    { key: 'overdue', label: spanish ? 'Atrasados' : 'Overdue', count: counts.overdue },
     { key: 'unscheduled', label: spanish ? 'Sin fecha' : 'No date', count: counts.unscheduled },
   ];
   return (
@@ -38,7 +37,7 @@ export function DeliveryDaySelector({ value, today, counts, visibleCount, langua
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
             <CalendarDays className="w-4 h-4 text-primary shrink-0" />
-            {spanish ? 'Fecha solicitada de entrega' : 'Requested delivery date'}
+            {spanish ? 'Fecha de entrega' : 'Delivery date'}
           </h2>
           <span className="text-xs font-medium text-muted-foreground tabular-nums" aria-live="polite">
             {visibleCount} / {counts.total} {spanish ? 'pedidos' : 'orders'}
@@ -50,8 +49,7 @@ export function DeliveryDaySelector({ value, today, counts, visibleCount, langua
               <Button key={button.key} size="sm" type="button" variant={value === button.key ? 'default' : 'outline'}
                 aria-pressed={value === button.key}
                 onClick={() => onChange(button.key)}
-                className={`gap-1.5 ${value !== button.key && button.key === 'overdue' && button.count > 0 ? 'border-amber-300 text-amber-700 dark:text-amber-300' : ''}`}>
-                {button.key === 'overdue' && <AlertCircle className="w-3.5 h-3.5" />}
+                className="gap-1.5">
                 {button.label} <span className="tabular-nums">({button.count})</span>
               </Button>
             ))}
@@ -63,7 +61,6 @@ export function DeliveryDaySelector({ value, today, counts, visibleCount, langua
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{spanish ? 'Todas las fechas' : 'All dates'} ({counts.total})</SelectItem>
-              <SelectItem value="overdue">{spanish ? 'Atrasados' : 'Overdue'} ({counts.overdue})</SelectItem>
               <SelectItem value="unscheduled">{spanish ? 'Sin fecha' : 'No date'} ({counts.unscheduled})</SelectItem>
               {days.map(day => (
                 <SelectItem key={day} value={day} className="capitalize">

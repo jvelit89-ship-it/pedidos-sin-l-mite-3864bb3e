@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { requestedDeliveryDay, filterByDeliveryDay, getDeliveryDayCounts, groupByDeliveryDay, nextDeliveryDay, formatDeliveryDay } from './orderDeliveryDays';
+import { requestedDeliveryDay, operationalDeliveryDay, normalizeDeliveryDayFilter, filterByDeliveryDay, getDeliveryDayCounts, groupByDeliveryDay, nextDeliveryDay, formatDeliveryDay } from './orderDeliveryDays';
 
 const today = '2026-12-28';
 const orders = [
@@ -12,29 +12,39 @@ const orders = [
 ];
 
 describe('requested delivery calendar', () => {
-  it('uses requested delivery dates, never order creation or accounting date', () => {
+  it('carries previous requested dates forward and preserves future dates', () => {
     expect(requestedDeliveryDay(orders[0])).toBe('2026-12-30');
-    expect(filterByDeliveryDay(orders, today, today).map(o => o.id)).toEqual(['today', 'also-today']);
+    expect(filterByDeliveryDay(orders, today, today).map(o => o.id)).toEqual(['old', 'today', 'also-today']);
     expect(filterByDeliveryDay(orders, '2026-12-29', today).map(o => o.id)).toEqual(['tomorrow']);
     expect(filterByDeliveryDay(orders, '2026-12-30', today).map(o => o.id)).toEqual(['future']);
   });
 
-  it('keeps overdue and unscheduled orders explicit', () => {
-    expect(filterByDeliveryDay(orders, 'overdue', today).map(o => o.id)).toEqual(['old']);
+  it('counts carried orders in today and keeps unscheduled orders explicit', () => {
+    expect(operationalDeliveryDay(orders[1], today)).toBe(today);
+    expect(requestedDeliveryDay(orders[1])).toBe('2026-12-27');
+    expect(normalizeDeliveryDayFilter('2026-12-27', today)).toBe(today);
+    expect(normalizeDeliveryDayFilter(null, today)).toBe(today);
     expect(filterByDeliveryDay(orders, 'unscheduled', today).map(o => o.id)).toEqual(['unknown']);
     expect(filterByDeliveryDay(orders, 'all', today)).toHaveLength(6);
     const counts = getDeliveryDayCounts(orders, today);
-    expect(counts.byDate.get(today)).toBe(2);
-    expect(counts.overdue).toBe(1);
+    expect(counts.byDate.get(today)).toBe(3);
+    expect(counts.byDate.has('2026-12-27')).toBe(false);
     expect(counts.unscheduled).toBe(1);
     expect([...counts.byDate.values()].reduce((a,b) => a+b, 0) + counts.unscheduled).toBe(counts.total);
   });
 
   it('groups multiple dates in ascending order, with unscheduled last and no loss', () => {
-    const groups = groupByDeliveryDay(orders);
-    expect(groups.map(g => g.day)).toEqual(['2026-12-27', today, '2026-12-29', '2026-12-30', null]);
+    const groups = groupByDeliveryDay(orders, today);
+    expect(groups.map(g => g.day)).toEqual([today, '2026-12-29', '2026-12-30', null]);
     expect(groups.flatMap(g => g.orders)).toHaveLength(orders.length);
-    expect(groups[1].orders.map(o => o.id)).toEqual(['today', 'also-today']);
+    expect(groups[0].orders.map(o => o.id)).toEqual(['old', 'today', 'also-today']);
+  });
+
+  it('automatically carries unfinished orders forward on the next calendar day', () => {
+    const next = '2026-12-29';
+    expect(filterByDeliveryDay(orders, next, next).map(o => o.id)).toEqual(['old', 'today', 'tomorrow', 'also-today']);
+    expect(getDeliveryDayCounts(orders, next).byDate.get(next)).toBe(4);
+    expect(normalizeDeliveryDayFilter(today, next)).toBe(next);
   });
 
   it('supports dates across month and year boundaries without timezone drift', () => {

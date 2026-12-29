@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Card, CardContent } from '@/components/ui/card';
@@ -15,7 +15,7 @@ import { MarkDeliveredOTPDialog } from '@/components/MarkDeliveredOTPDialog';
 import { DailyClosing } from '@/components/dashboard/DailyClosing';
 import { BusinessDaySelector } from '@/components/BusinessDaySelector';
 import { DeliveryDaySelector } from '@/components/DeliveryDaySelector';
-import { requestedDeliveryDay, filterByDeliveryDay, getDeliveryDayCounts, groupByDeliveryDay, formatDeliveryDay } from '@/lib/orderDeliveryDays';
+import { requestedDeliveryDay, operationalDeliveryDay, normalizeDeliveryDayFilter, filterByDeliveryDay, getDeliveryDayCounts, groupByDeliveryDay, formatDeliveryDay } from '@/lib/orderDeliveryDays';
 import { DeletedOrdersArchivePanel } from '@/components/DeletedOrdersArchivePanel';
 import { useOrders } from '@/hooks/useOrders';
 import { BackorderProductsSummary } from '@/components/BackorderProductsSummary';
@@ -109,11 +109,23 @@ export default function OrdersPage() {
 
   // History date filter (business day)
   const [historyDate, setHistoryDate] = useState(getTodayBusinessDateKey());
-  // Scheduling follows the date requested by the customer (calendar day in
-  // Lima), independently of the 22:30 accounting cutoff used for history.
-  const todayDeliveryDay = getTodayLimaDateKey();
+  // Open orders carry forward to today's Lima calendar date without
+  // changing the customer's original requested date or the accounting cutoff.
+  const [todayDeliveryDay, setTodayDeliveryDay] = useState(getTodayLimaDateKey);
+  useEffect(() => {
+    const refreshDate = () => setTodayDeliveryDay(getTodayLimaDateKey());
+    refreshDate();
+    const timer = window.setInterval(refreshDate, 30000);
+    window.addEventListener('focus', refreshDate);
+    document.addEventListener('visibilitychange', refreshDate);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshDate);
+      document.removeEventListener('visibilitychange', refreshDate);
+    };
+  }, []);
   const [selectedDeliveryDay, setSelectedDeliveryDay] = useState<string | null>(null);
-  const deliveryDay = selectedDeliveryDay ?? todayDeliveryDay;
+  const deliveryDay = normalizeDeliveryDayFilter(selectedDeliveryDay, todayDeliveryDay);
 
   const { orders, loading, refetch } = useOrders({
     mode: 'orders-page',
@@ -244,8 +256,8 @@ export default function OrdersPage() {
 
   const visibleOrderGroups = useMemo(() => activeTab === 'history'
     ? [{ day: null, orders: filteredOrders }]
-    : groupByDeliveryDay(filteredOrders),
-    [activeTab, filteredOrders]);
+    : groupByDeliveryDay(filteredOrders, todayDeliveryDay),
+    [activeTab, filteredOrders, todayDeliveryDay]);
 
   // Use the same visible/selected order set as the list and selected-price total.
   const pendingProducts = useMemo(() => {
@@ -842,7 +854,7 @@ export default function OrdersPage() {
           <div className="space-y-3 mt-4">
             {visibleOrderGroups.map(group => (
               <section key={activeTab === 'history' ? 'history' : group.day ?? 'unscheduled'} className="space-y-3">
-                {activeTab !== 'history' && ['all', 'overdue'].includes(deliveryDay) && (
+                {activeTab !== 'history' && deliveryDay === 'all' && (
                   <div className="flex flex-wrap items-center gap-2 px-1 pt-2">
                     <CalendarDays className="w-4 h-4 text-muted-foreground" />
                     <h3 className="text-sm font-semibold capitalize">
@@ -928,10 +940,15 @@ export default function OrdersPage() {
                           {activeTab !== 'history' && (
                             <div className="sm:hidden flex items-center gap-1.5 mt-2 text-xs font-medium">
                               <CalendarDays className="w-3.5 h-3.5 shrink-0 text-primary" />
-                              {settings.language === 'es' ? 'Entrega:' : 'Delivery:'} {requestedDeliveryDay(order)
-                                ? formatDeliveryDay(requestedDeliveryDay(order)!, settings.language)
+                              {settings.language === 'es' ? 'Entrega:' : 'Delivery:'} {operationalDeliveryDay(order, todayDeliveryDay)
+                                ? formatDeliveryDay(operationalDeliveryDay(order, todayDeliveryDay)!, settings.language)
                                 : settings.language === 'es' ? 'Sin fecha' : 'No date'}
                             </div>
+                          )}
+                          {activeTab !== 'history' && requestedDeliveryDay(order) && requestedDeliveryDay(order) !== operationalDeliveryDay(order, todayDeliveryDay) && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {settings.language === 'es' ? 'Fecha solicitada originalmente:' : 'Originally requested:'} {formatDeliveryDay(requestedDeliveryDay(order)!, settings.language)}
+                            </p>
                           )}
                           {order.delivery_address && (
                             <div className="flex items-center gap-2 mt-2 text-xs text-muted-foreground">
@@ -944,10 +961,10 @@ export default function OrdersPage() {
                           <div className="text-right hidden sm:block shrink-0">
                             {activeTab !== 'history' ? (
                               <>
-                                <p className="text-xs text-muted-foreground">{settings.language === 'es' ? 'Entrega solicitada' : 'Requested delivery'}</p>
+                                <p className="text-xs text-muted-foreground">{settings.language === 'es' ? 'Entrega del día' : 'Delivery day'}</p>
                                 <p className="text-sm font-semibold">
-                                  {requestedDeliveryDay(order)
-                                    ? formatDeliveryDay(requestedDeliveryDay(order)!, settings.language)
+                                  {operationalDeliveryDay(order, todayDeliveryDay)
+                                    ? formatDeliveryDay(operationalDeliveryDay(order, todayDeliveryDay)!, settings.language)
                                     : settings.language === 'es' ? 'Sin fecha' : 'No date'}
                                 </p>
                                 <p className="text-xs text-muted-foreground">
