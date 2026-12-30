@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeBackorderProducts, pendingUnitLabel } from './backorderProducts';
+import { summarizeBackorderProducts, summarizeOrderProducts, pendingUnitLabel } from './backorderProducts';
 
 const item = (product_id: string, product_name: string, quantity: number | string | null) => ({ product_id, product_name, quantity });
 
@@ -34,4 +34,24 @@ describe('backorder product totals', () => {
     expect(pendingUnitLabel('jugs',1,'es')).toBe('bidón');
     expect(pendingUnitLabel('packs',2,'es')).toBe('paquetes');
   });
+});
+
+describe('product previews for every order status', () => {
+  it.each(['pending', 'preparation', 'ready', 'delivery', 'delivered', 'cancelled', 'backorder'])(
+    'shows the actual requested quantities for %s without changing the backorder-only totals',
+    status => {
+      const order = {
+        status,
+        order_items: [
+          item('ice15', 'Hielo en Cubos Ecohielo 1.5Kg', 100),
+          item('water8', 'Agua Santa Maria 8L', 5),
+          item('water20', 'Agua Santa María Recarga Bidon 20L', 2),
+        ],
+      };
+      const preview = summarizeOrderProducts([order]);
+      expect(preview.rows.map(row => [row.quantity, row.unit])).toEqual([[100, 'bags'], [5, 'bottles'], [2, 'jugs']]);
+      expect(preview.rows[0].label).toBe('1.5Kg');
+      expect(summarizeBackorderProducts([order]).rows.length).toBe(status === 'backorder' ? 3 : 0);
+    },
+  );
 });

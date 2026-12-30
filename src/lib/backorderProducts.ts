@@ -49,11 +49,10 @@ function productLabel(name: string, kind: PendingProductKind) {
 /** Sum actual order-item quantities, never the number of order lines or the price.
  * Quantities are selling units: a pack is one pack, and a bag is one bag.
  */
-export function summarizeBackorderProducts(orders: readonly PendingProductOrder[]) {
+export function summarizeOrderProducts(orders: readonly PendingProductOrder[]) {
   const byProduct = new Map<string, PendingProductRow>();
   let orderCount = 0;
   for (const order of orders) {
-    if (order.status !== 'backorder') continue;
     orderCount++;
     for (const item of order.order_items || []) {
       const quantity = Number(item.quantity);
@@ -80,6 +79,11 @@ export function summarizeBackorderProducts(orders: readonly PendingProductOrder[
     groups[row.kind].total += row.quantity;
   }
   return { orderCount, rows, groups };
+}
+
+// Keep the pre-order dashboard restricted to orders waiting for stock.
+export function summarizeBackorderProducts(orders: readonly PendingProductOrder[]) {
+  return summarizeOrderProducts(orders.filter(order => order.status === 'backorder'));
 }
 
 export function formatPendingQuantity(quantity: number, language: string) {

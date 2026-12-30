@@ -19,7 +19,7 @@ import { requestedDeliveryDay, operationalDeliveryDay, normalizeDeliveryDayFilte
 import { DeletedOrdersArchivePanel } from '@/components/DeletedOrdersArchivePanel';
 import { useOrders } from '@/hooks/useOrders';
 import { BackorderProductsSummary } from '@/components/BackorderProductsSummary';
-import { summarizeBackorderProducts, formatPendingQuantity, pendingUnitLabel } from '@/lib/backorderProducts';
+import { summarizeBackorderProducts, summarizeOrderProducts, formatPendingQuantity, pendingUnitLabel } from '@/lib/backorderProducts';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useVendedores, useRepartidores } from '@/hooks/useTeam';
@@ -915,9 +915,9 @@ export default function OrdersPage() {
                             <span>•</span>
                             <span className="font-medium text-foreground">{formatCurrency(order.total)}</span>
                           </div>
-                          {activeTab === 'backorders' && (
+                          {!!order.order_items?.length && (
                             <div className="mt-2 flex flex-wrap gap-1.5">
-                              {summarizeBackorderProducts([order]).rows.map(row => (
+                              {summarizeOrderProducts([order]).rows.map(row => (
                                 <span key={row.key} title={row.name} className="inline-flex flex-wrap items-baseline gap-x-1.5 rounded-md border border-primary/20 bg-primary/5 px-2 py-1 text-xs">
                                   <span className="font-semibold tabular-nums text-primary">{formatPendingQuantity(row.quantity, settings.language)} {pendingUnitLabel(row.unit, row.quantity, settings.language)}</span>
                                   <span className="min-w-0 break-words text-foreground">{row.kind === 'ice' ? (settings.language === 'es' ? 'Hielo ' : 'Ice ') : row.kind === 'water' ? (settings.language === 'es' ? 'Agua ' : 'Water ') : ''}{row.label}</span>
